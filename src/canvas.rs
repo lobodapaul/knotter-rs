@@ -1,0 +1,361 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use crate::{
+    editor::{Editor, Tool},
+    model::{Kind, Point},
+    render,
+};
+use eframe::egui::*;
+use std::collections::HashSet;
+const BLUE: Color32 = Color32::from_rgb(30, 104, 199);
+const MARK: Color32 = Color32::from_rgb(190, 71, 29);
+#[derive(Clone, PartialEq)]
+struct View {
+    revision: u64,
+    size: Vec2,
+    center: Point,
+    zoom: f32,
+}
+enum Drag {
+    Move {
+        start: Point,
+        anchor: usize,
+        base: Vec<(usize, Point)>,
+    },
+    Box {
+        from: Pos2,
+        original: HashSet<usize>,
+    },
+    Pan {
+        from: Pos2,
+        base: Point,
+    },
+}
+#[derive(Default)]
+pub struct Canvas {
+    view: Option<View>,
+    texture: Option<TextureHandle>,
+    drag: Option<Drag>,
+    pub trace: Option<crate::trace::Trace>,
+}
+impl Canvas {
+    pub fn cancel(&mut self) {
+        self.drag = None;
+    }
+    pub fn show(&mut self, ui: &mut Ui, ed: &mut Editor, enabled: bool) -> Option<String> {
+        let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        let ctx = ui.ctx();
+        let paint = ui.painter_at(rect);
+        paint.rect_filled(rect, 0, Color32::from_rgb(248, 249, 247));
+        if ed.fit {
+            ed.fit_to(rect.size())
+        }
+        let (pos, press, mid, down, middle_down, shift, space, scroll, zoom) = ui.input(|i| {
+            (
+                i.pointer.interact_pos().unwrap_or(rect.center()),
+                i.pointer.primary_pressed(),
+                i.pointer.button_pressed(PointerButton::Middle),
+                i.pointer.primary_down(),
+                i.pointer.button_down(PointerButton::Middle),
+                i.modifiers.shift,
+                i.key_down(Key::Space),
+                i.raw_scroll_delta.y,
+                i.zoom_delta(),
+            )
+        });
+        let active = enabled && r.hovered() && rect.contains(pos);
+        if active && (scroll != 0. || zoom != 1.) {
+            let before = (pos - rect.center()) / ed.zoom;
+            let factor = if zoom != 1. {
+                zoom
+            } else {
+                (scroll * 0.0036).exp()
+            };
+            ed.zoom = (ed.zoom * factor).clamp(0.00001, 32.);
+            ed.center += before - (pos - rect.center()) / ed.zoom;
+        }
+        let p = ed.center + (pos - rect.center()) / ed.zoom;
+
+        let mut node = None;
+        let mut edge = None;
+        let mut err = None;
+        if active && ed.overlay {
+            node = ed.node_at(p);
+            if node.is_none() {
+                edge = ed.edge_at(p)
+            }
+        }
+        if active && (mid || press && (space || ed.tool == Tool::Pan)) {
+            self.drag = Some(Drag::Pan {
+                from: pos,
+                base: ed.center,
+            });
+        } else if active && press {
+            if !ed.overlay {
+                ed.overlay = true;
+                ed.tool = Tool::Select;
+            } else {
+                match ed.tool {
+                    Tool::Draw => {
+                        err = ed.draw(node, p).err();
+                    }
+                    Tool::Crossing => {
+                        ed.deselect();
+                        if let Some(i) = edge {
+                            ed.edge = Some(i);
+                            ed.begin();
+                            ed.g.edges[i].kind = ed.g.edges[i].kind.next();
+                            ed.changed();
+                        }
+                    }
+                    Tool::Erase => {
+                        ed.deselect();
+                        ed.edge = edge;
+                        if let Some(i) = node {
+                            ed.selected.insert(i);
+                        }
+                        ed.remove();
+                    }
+                    Tool::Select => {
+                        ed.edge = None;
+                        if let Some(i) = node {
+                            if shift && ed.selected.contains(&i) {
+                                ed.selected.remove(&i);
+                            } else {
+                                if !shift && !ed.selected.contains(&i) {
+                                    ed.selected.clear()
+                                }
+                                ed.selected.insert(i);
+                                self.drag = Some(Drag::Move {
+                                    start: p,
+                                    anchor: i,
+                                    base: ed
+                                        .selected
+                                        .iter()
+                                        .map(|&i| (i, ed.g.nodes[i].p))
+                                        .collect(),
+                                });
+                            }
+                        } else if let Some(i) = edge {
+                            ed.deselect();
+                            ed.edge = Some(i)
+                        } else {
+                            if !shift {
+                                ed.deselect()
+                            }
+                            self.drag = Some(Drag::Box {
+                                from: pos,
+                                original: ed.selected.clone(),
+                            });
+                        }
+                    }
+                    Tool::Pan => (),
+                }
+            }
+        }
+        if active && r.secondary_clicked() {
+            if ed.tool == Tool::Draw {
+                ed.deselect()
+            } else {
+                ed.deselect();
+                ed.edge = edge;
+                if let Some(i) = node {
+                    ed.selected.insert(i);
+                }
+            }
+        }
+        if active && r.double_clicked() && ed.tool == Tool::Select {
+            if let Some(i) = edge {
+                ed.split(i, p)
+            }
+        }
+        let mut selection = None;
+        let mut merge = None;
+        if !enabled {
+            self.cancel()
+        }
+        match self.drag.as_ref() {
+            Some(Drag::Move {
+                start,
+                anchor,
+                base,
+            }) if *anchor < ed.g.nodes.len() && base.iter().all(|(i, _)| *i < ed.g.nodes.len()) => {
+                let first = base.iter().find(|(i, _)| i == anchor).unwrap().1;
+                if (p - *start).length() * ed.zoom > 1. || ed.edited {
+                    let delta = ed.snap(first + (p - *start)) - first;
+                    if ed.g.nodes[*anchor].p != first + delta {
+                        ed.begin();
+                        for &(i, q) in base {
+                            ed.g.nodes[i].p = q + delta
+                        }
+                        ed.changed();
+                    }
+                    if base.len() == 1 {
+                        merge =
+                            ed.g.nodes
+                                .iter()
+                                .enumerate()
+                                .find(|(i, n)| {
+                                    *i != *anchor
+                                        && (n.p - ed.g.nodes[*anchor].p).length() * ed.zoom < 8.
+                                })
+                                .map(|(i, _)| i);
+                        if let Some(to) = merge {
+                            if !down {
+                                ed.begin();
+                                ed.g.weld(*anchor, to);
+                                ed.deselect();
+                                ed.changed();
+                                merge = None;
+                            }
+                        }
+                    }
+                }
+            }
+            Some(Drag::Pan { from, base }) => ed.center = *base - (pos - *from) / ed.zoom,
+            Some(Drag::Box { from, original }) => {
+                let area = Rect::from_two_pos(*from, pos);
+                ed.selected.clone_from(original);
+                for (i, n) in ed.g.nodes.iter().enumerate() {
+                    if area.contains(rect.center() + (n.p - ed.center) * ed.zoom) {
+                        ed.selected.insert(i);
+                    }
+                }
+                selection = Some(area);
+            }
+            _ => {}
+        }
+        if !down && !middle_down {
+            self.cancel()
+        }
+        if active {
+            ctx.set_cursor_icon(match ed.tool {
+                _ if matches!(self.drag, Some(Drag::Pan { .. })) => CursorIcon::Grabbing,
+                _ if space || ed.tool == Tool::Pan => CursorIcon::Grab,
+                Tool::Select if node.is_some() => CursorIcon::Move,
+                Tool::Draw | Tool::Erase => CursorIcon::Crosshair,
+                _ if edge.is_some() || !ed.overlay => CursorIcon::PointingHand,
+                _ => CursorIcon::Default,
+            })
+        }
+        let screen = |v: Point| rect.center() + (v - ed.center) * ed.zoom;
+        if let Some(trace) = &self.trace {
+            trace.paint(&paint, screen(trace.center), ed.zoom);
+        }
+        if ed.grid {
+            ed.grid_shape
+                .dots(&paint, rect, screen(Vec2::ZERO), ed.step * ed.zoom);
+        }
+        let px = ctx
+            .pixels_per_point()
+            .min((8_000_000. / rect.area().max(1.)).sqrt());
+        let key = View {
+            revision: ed.revision,
+            size: rect.size() * px,
+            center: ed.center,
+            zoom: ed.zoom * px,
+        };
+        if !ed.w.paths.is_empty() {
+            if self.view.as_ref() != Some(&key) {
+                if let Some(image) =
+                    render::render_view(&ed.w, &ed.g.style, key.size, key.center, key.zoom)
+                {
+                    match self.texture.as_mut() {
+                        None => {
+                            self.texture =
+                                Some(ctx.load_texture("Knot", image, TextureOptions::LINEAR))
+                        }
+                        Some(t) => t.set(image, TextureOptions::LINEAR),
+                    }
+                    self.view = Some(key);
+                }
+            }
+            if let Some(t) = &self.texture {
+                paint.image(
+                    t.id(),
+                    rect,
+                    Rect::from_min_max(Pos2::ZERO, pos2(1., 1.)),
+                    Color32::WHITE,
+                );
+            }
+        } else if ed.g.nodes.is_empty() {
+            paint.text(
+                rect.center() - vec2(0., 14.),
+                Align2::CENTER_CENTER,
+                "Draw your first knot",
+                FontId::proportional(23.),
+                Color32::from_rgb(30, 61, 63),
+            );
+            paint.text(
+                rect.center() + vec2(0., 18.),
+                Align2::CENTER_CENTER,
+                "Choose Draw and click two points, or start with a pattern.",
+                FontId::proportional(15.),
+                Color32::from_gray(90),
+            );
+        }
+        if ed.overlay {
+            for (i, e) in ed.g.edges.iter().enumerate() {
+                let a = screen(ed.g.nodes[e.a].p);
+                let b = screen(ed.g.nodes[e.b].p);
+                if !rect.intersects(Rect::from_two_pos(a, b)) {
+                    continue;
+                }
+                let selected = ed.edge == Some(i);
+                let hovered = edge == Some(i);
+                let color = if selected || hovered {
+                    MARK
+                } else {
+                    Color32::from_rgba_unmultiplied(26, 101, 189, 158)
+                };
+                let s = Stroke::new(if selected || hovered { 2.5 } else { 1.2 }, color);
+                let c = a + (b - a) * e.style.apply(ed.g.style.cross).slide;
+                let d = (b - a).normalized();
+                let n = vec2(-d.y, d.x);
+                paint.line_segment([a, b], s);
+                match e.kind {
+                    Kind::Wall => {
+                        for v in [-2.5, 2.5] {
+                            paint.line_segment([a + n * v, b + n * v], s);
+                        }
+                    }
+                    Kind::Hole => {
+                        paint.line_segment([c - n * 6., c + n * 6.], s);
+                    }
+                    Kind::Inverted => {
+                        paint.circle(c, 4., Color32::WHITE, s);
+                    }
+                    Kind::Regular => (),
+                }
+            }
+            for (i, n) in ed.g.nodes.iter().enumerate() {
+                let p = screen(n.p);
+                if !rect.expand(10.).contains(p) {
+                    continue;
+                }
+                let marked = ed.selected.contains(&i) || ed.anchor == Some(i);
+                let color = if marked { MARK } else { BLUE };
+                if merge == Some(i) || node == Some(i) {
+                    paint.circle_stroke(p, 9., Stroke::new(1.5, color));
+                }
+                paint.circle(
+                    p,
+                    if marked { 5.5 } else { 4. },
+                    if marked { color } else { Color32::WHITE },
+                    Stroke::new(1.8, color),
+                );
+            }
+            if ed.tool == Tool::Draw && active {
+                let end = screen(node.map_or_else(|| ed.snap(p), |i| ed.g.nodes[i].p));
+                if let Some(i) = ed.anchor {
+                    paint.line_segment([screen(ed.g.nodes[i].p), end], Stroke::new(1.8, BLUE));
+                }
+                paint.circle_stroke(end, 6., Stroke::new(1.5, BLUE));
+            }
+        }
+        if let Some(area) = selection {
+            paint.rect_filled(area, 0, Color32::from_rgba_unmultiplied(42, 118, 202, 24));
+            paint.rect_stroke(area, 0, Stroke::new(1., BLUE), StrokeKind::Inside);
+        }
+        err
+    }
+}

@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<knot version="4" generator="Knotter RS 0.1.0">
+  <style>
+    <colors>
+      <color alpha="255">#10716b</color>
+      <color alpha="255">#cc8a2c</color>
+    </colors>
+    <borders>
+      <border width="1.5" alpha="255">#203444</border>
+    </borders>
+    <cusp><shape>round</shape><angle>225</angle><distance>25</distance><curve>18</curve></cusp>
+    <crossing><gap>20</gap><slide>0.5</slide><curve>24</curve></crossing>
+    <stroke><width>12</width><style>SolidPattern</style><join>RoundJoin</join></stroke>
+  </style>
+  <graph>
+    <nodes>
+      <node id="node_0" x="41.6" y="0"/>
+      <node id="node_1" x="40.645454" y="23.466665"/>
+      <node id="node_2" x="26.133331" y="45.264263"/>
+      <node id="node_3" x="-0.000002517776" y="57.6"/>
+      <node id="node_4" x="-31.466671" y="54.501865"/>
+      <node id="node_5" x="-59.120663" y="34.133335"/>
+      <node id="node_6" x="-73.6" y="-0.000006434316"/>
+      <node id="node_7" x="-68.35827" y="-39.466663"/>
+      <node id="node_8" x="-42.133324" y="-72.97707"/>
+      <node id="node_9" x="0.0000010684693" y="-89.6"/>
+      <node id="node_10" x="47.46666" y="-82.21468"/>
+      <node id="node_11" x="86.833496" y="-50.13331"/>
+      <node id="node_12" x="105.6" y="0.00001846369"/>
+      <node id="node_13" x="96.07106" y="55.46672"/>
+      <node id="node_14" x="58.13333" y="100.68988"/>
+      <node id="node_15" x="-0.000041072373" y="121.6"/>
+      <node id="node_16" x="-63.46669" y="109.927475"/>
+      <node id="node_17" x="-114.546295" y="66.133316"/>
+      <node id="node_18" x="-137.6" y="-0.0000032817272"/>
+      <node id="node_19" x="-123.78384" y="-71.46678"/>
+      <node id="node_20" x="-74.133354" y="-128.40268"/>
+      <node id="node_21" x="0.00010193013" y="-153.6"/>
+      <node id="node_22" x="79.46674" y="-137.64026"/>
+      <node id="node_23" x="142.25914" y="-82.13327"/>
+      <node id="node_24" x="169.6" y="0.000059307615"/>
+      <node id="node_25" x="151.49667" y="87.4667"/>
+      <node id="node_26" x="90.133156" y="156.1156"/>
+      <node id="node_27" x="-0.0000066397733" y="185.6"/>
+      <node id="node_28" x="-95.46665" y="165.35312"/>
+      <node id="node_29" x="-169.972" y="98.133194"/>
+      <node id="node_30" x="-201.6" y="-0.00013618736"/>
+      <node id="node_31" x="-179.20955" y="-103.46659"/>
+      <node id="node_32" x="-106.13324" y="-183.82837"/>
+      <node id="node_33" x="0.00028620719" y="-217.6"/>
+      <node id="node_34" x="111.46671" y="-193.06589"/>
+      <node id="node_35" x="197.68486" y="-114.13311"/>
+      <node id="node_36" x="233.6" y="0.000011142609"/>
+    </nodes>
+    <edges>
+      <edge type="regular" v1="node_0" v2="node_1"/>
+      <edge type="regular" v1="node_1" v2="node_2"/>
+      <edge type="regular" v1="node_2" v2="node_3"/>
+      <edge type="regular" v1="node_3" v2="node_4"/>
+      <edge type="regular" v1="node_4" v2="node_5"/>
+      <edge type="regular" v1="node_5" v2="node_6"/>
+      <edge type="regular" v1="node_6" v2="node_7"/>
+      <edge type="regular" v1="node_7" v2="node_8"/>
+      <edge type="regular" v1="node_8" v2="node_9"/>
+      <edge type="regular" v1="node_9" v2="node_10"/>
+      <edge type="regular" v1="node_10" v2="node_11"/>
+      <edge type="regular" v1="node_11" v2="node_12"/>
+      <edge type="regular" v1="node_0" v2="node_12"/>
+      <edge type="regular" v1="node_12" v2="node_13"/>
+      <edge type="regular" v1="node_1" v2="node_13"/>
+      <edge type="regular" v1="node_13" v2="node_14"/>
+      <edge type="regular" v1="node_2" v2="node_14"/>
+      <edge type="regular" v1="node_14" v2="node_15"/>
+      <edge type="regular" v1="node_3" v2="node_15"/>
+      <edge type="regular" v1="node_15" v2="node_16"/>
+      <edge type="regular" v1="node_4" v2="node_16"/>
+      <edge type="regular" v1="node_16" v2="node_17"/>
+      <edge type="regular" v1="node_5" v2="node_17"/>
+      <edge type="regular" v1="node_17" v2="node_18"/>
+      <edge type="regular" v1="node_6" v2="node_18"/>
+      <edge type="regular" v1="node_18" v2="node_19"/>
+      <edge type="regular" v1="node_7" v2="node_19"/>
+      <edge type="regular" v1="node_19" v2="node_20"/>
+      <edge type="regular" v1="node_8" v2="node_20"/>
+      <edge type="regular" v1="node_20" v2="node_21"/>
+      <edge type="regular" v1="node_9" v2="node_21"/>
+      <edge type="regular" v1="node_21" v2="node_22"/>
+      <edge type="regular" v1="node_10" v2="node_22"/>
+      <edge type="regular" v1="node_22" v2="node_23"/>
+      <edge type="regular" v1="node_11" v2="node_23"/>
+      <edge type="regular" v1="node_23" v2="node_24"/>
+      <edge type="regular" v1="node_12" v2="node_24"/>
+      <edge type="regular" v1="node_24" v2="node_25"/>
+      <edge type="regular" v1="node_13" v2="node_25"/>
+      <edge type="regular" v1="node_25" v2="node_26"/>
+      <edge type="regular" v1="node_14" v2="node_26"/>
+      <edge type="regular" v1="node_26" v2="node_27"/>
+      <edge type="regular" v1="node_15" v2="node_27"/>
+      <edge type="regular" v1="node_27" v2="node_28"/>
+      <edge type="regular" v1="node_16" v2="node_28"/>
+      <edge type="regular" v1="node_28" v2="node_29"/>
+      <edge type="regular" v1="node_17" v2="node_29"/>
+      <edge type="regular" v1="node_29" v2="node_30"/>
+      <edge type="regular" v1="node_18" v2="node_30"/>
+      <edge type="regular" v1="node_30" v2="node_31"/>
+      <edge type="regular" v1="node_19" v2="node_31"/>
+      <edge type="regular" v1="node_31" v2="node_32"/>
+      <edge type="regular" v1="node_20" v2="node_32"/>
+      <edge type="regular" v1="node_32" v2="node_33"/>
+      <edge type="regular" v1="node_21" v2="node_33"/>
+      <edge type="regular" v1="node_33" v2="node_34"/>
+      <edge type="regular" v1="node_22" v2="node_34"/>
+      <edge type="regular" v1="node_34" v2="node_35"/>
+      <edge type="regular" v1="node_23" v2="node_35"/>
+      <edge type="regular" v1="node_35" v2="node_36"/>
+      <edge type="regular" v1="node_24" v2="node_36"/>
+    </edges>
+  </graph>
+</knot>

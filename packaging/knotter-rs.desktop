@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Knotter RS
+GenericName=Celtic knot editor
+Comment=Draw and export interlaced Celtic knotwork
+Exec=knotter-rs %f
+TryExec=knotter-rs
+Icon=knotter-rs
+Terminal=false
+Categories=Graphics;2DGraphics;VectorGraphics;
+Keywords=knot;weave;Celtic;design;SVG;
+MimeType=application/x-knotter;
+StartupNotify=false
