@@ -1,20 +1,22 @@
-# Knotter RS
+# <img src="assets/knotter-64.png" width="44" alt=""> Knotter RS
+
+**Created by Paul Loboda** · Rust edition of [Knotter by Mattia Basaglia](https://gitlab.com/mattbas/Knotter)
 
 Draw Celtic knots by editing a graph. Each edge creates a crossing, and the strands follow the connections around each node. Change the graph to reshape the weave, then save an editable `.knot` project or export artwork as SVG or PNG.
 
-Knotter RS is an independent Rust port of [Knotter by Mattia Basaglia](https://gitlab.com/mattbas/Knotter). Version 0.1.0 is a preview release. Please use **Save as** on copies of important older projects.
+[Knotter RS 0.2.0](https://github.com/lobodapaul/knotter-rs/releases/tag/v0.2.0) is a preview release. Please use **Save as** on copies of important older projects.
 
-![The Knotter RS editor with a gold and green woven ring on the canvas](docs/editor.png)
+![Knotter RS in dark mode with the grid controls at the top right](docs/dark.png)
 
 ## Installation
 
 See [releases](https://github.com/lobodapaul/knotter-rs/releases) for available packages. The source includes examples, tests and the packaging scripts. The graphical editor needs a desktop session with a working OpenGL driver.
 
-- **Windows 10 or 11, x64** — Run `Knotter-RS-0.1.0-Setup-x64.exe`. This unsigned per-user installer adds a Start menu shortcut, an Open With entry for `.knot` files and an uninstaller in Windows Settings. Check the published SHA-256 hash before installing.
+- **Windows 10 or 11, x64** — Run `Knotter-RS-0.2.0-Setup-x64.exe`. This unsigned per-user installer adds a Start menu shortcut, an Open With entry for `.knot` files and an uninstaller in Windows Settings. Check the published SHA-256 hash before installing.
 - **Debian 12 or 13, amd64** — Open a terminal in the download directory and run the following command.
 
 ```sh
-sudo apt install ./knotter-rs_0.1.0-1_amd64.deb
+sudo apt install ./knotter-rs_0.2.0-1_amd64.deb
 ```
 
 Open **Knotter RS** from the application menu or run `knotter-rs`. To remove it, run `sudo apt remove knotter-rs`.
@@ -28,7 +30,20 @@ Open **Knotter RS** from the application menu or run `knotter-rs`. To remove it,
 5. Adjust **Knot style**. Colors repeat across separate loops. A single continuous loop uses the first color. Add a border to outline the strands. For clear crossings, try a gap a little wider than the strand plus its borders.
 6. Press **P** to preview without the graph. Choose **Save as** to keep the editable project. Choose **Export** for scalable vector paths or a transparent or white PNG.
 
-Scroll to **Canvas** in the right panel for square and triangular grids. Drag a PNG or JPEG onto the editor as a temporary tracing guide. Its opacity, scale and center can be adjusted. The guide is left out of saved projects and exports.
+## Grid and appearance
+
+Choose **Dark mode** in the top bar. If the knot uses black or dark strands, check **Light canvas** to keep light paper behind it. Choose **Light mode** to switch the whole editor back.
+
+- Press **G** or click **Grid** to show or hide the grid. **S** or **Snap** independently turns snapping on or off.
+- At the top of the right panel, pick **Lines** or **Dots**, then choose **Square**, **Triangle** or **Triangle 90°**. Adjust **Contrast** to make the guides softer or stronger.
+- Drag **Spacing** or click its number and type a value from 1 to 512 drawing units. When points get too close together, the editor doubles the spacing until they are at least 10 screen points apart. The panel shows the temporary step. Snapping follows the visible grid. Zoom in for finer placement.
+- Changing grid appearance shows the grid again. **Reset** in the Grid section restores square lines, spacing 32 and contrast 55%, and turns off snapping.
+
+Knotter RS remembers the theme, canvas and grid controls between sessions. These settings leave project files and exported artwork unchanged.
+
+![Light mode with adjustable grid spacing, contrast and knot style](docs/editor.png)
+
+Drag a PNG or JPEG onto the editor as a temporary tracing guide. Scroll down to **Tracing image** to adjust its opacity, scale and center. The guide is left out of saved projects and exports.
 
 ![Pattern generator with a live preview](docs/patterns.png)
 
@@ -52,7 +67,7 @@ The loader reads version 3 and 4 XML and handles the older nested node layout. I
 
 The editor supports the four built-in edge types, four cusp shapes, local style overrides, multiple stroke colors, borders and solid brushes. This release opens one document per window. It omits the QtScript plugin system, translated UI, custom toolbars and some legacy import and export options. Unknown shape names and unsupported brush patterns produce an error. Older style fields without a version 4 equivalent may be lost on conversion.
 
-The editor checks the generated XML before replacing a project on disk. Limits include 32 MiB per project, 50,000 nodes, 100,000 edges, and 48 megapixels per PNG. SVG is useful for larger artwork. Tracing guides and the editing grid are session settings.
+The editor checks the generated XML before replacing a project on disk. Limits include 32 MiB per project, 50,000 nodes, 100,000 edges, and 48 megapixels per PNG. SVG is useful for larger artwork. Tracing guides last for the current session.
 
 ## Command line
 
@@ -93,6 +108,6 @@ Packages are written to `dist/`. For compatibility with Debian 12, build on Debi
 
 ## License and credits
 
-Knotter RS 0.1.0, modified December 12, 2026. Distributed under the GNU General Public License, version 3 or any later version, without warranty. See [COPYING](COPYING).
+Knotter RS 0.2.0, modified December 12, 2026. Distributed under the GNU General Public License, version 3 or any later version, without warranty. See [COPYING](COPYING).
 
-The Rust geometry and XML implementations adapt the original Knotter design, copyright 2012–2020 Mattia Basaglia. The Knotter icons and 72 letter graphs come from [upstream revision fb8f145](https://gitlab.com/mattbas/Knotter/-/tree/fb8f1457c42d40df523860bb1cda55eca609f3b9). The application, interface, rendering backend, tests and installers were rebuilt for this edition. See [AUTHORS](AUTHORS) for upstream credits and [THIRD-PARTY.txt](THIRD-PARTY.txt) for dependency and font notices. Third-party components retain their own licenses.
+The Rust geometry and XML implementations adapt the original Knotter design, copyright 2012–2020 Mattia Basaglia. The 72 letter graphs come from [upstream revision fb8f145](https://gitlab.com/mattbas/Knotter/-/tree/fb8f1457c42d40df523860bb1cda55eca609f3b9). The new four-loop coral and raspberry logo was created for Knotter RS from reference artwork supplied by Paul Loboda. The application, interface, rendering backend, tests and installers were rebuilt for this edition. See [AUTHORS](AUTHORS) for credits and [THIRD-PARTY.txt](THIRD-PARTY.txt) for dependency and font notices. Third-party components retain their own licenses.

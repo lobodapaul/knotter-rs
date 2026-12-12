@@ -166,7 +166,7 @@ impl Patterns {
                 if let Some(t) = texture {
                     ui.image((t.id(), vec2(460., 210.)));
                 } else if let Err(msg) = graph {
-                    ui.colored_label(Color32::DARK_RED, msg);
+                    ui.colored_label(ui.visuals().error_fg_color, msg);
                 }
                 ui.separator();
                 ui.horizontal(|ui| {

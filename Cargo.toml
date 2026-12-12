@@ -1,12 +1,14 @@
 [package]
 name = "knotter-rs"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.88"
 license = "GPL-3.0-or-later"
+authors = ["Paul Loboda"]
 description = "Desktop editor for Celtic knotwork, based on Knotter by Mattia Basaglia"
 
 [dependencies]
+directories = "6.0"
 eframe = { version = "=0.31.1", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
 tiny-skia = "0.11.4"
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }

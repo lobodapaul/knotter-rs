@@ -301,3 +301,191 @@ fn generator_output_roundtrips() {
         assert!(!Weave::build(&g).paths.is_empty())
     }
 }
+
+#[test]
+fn grid_toolbar_and_theme_at_minimum_window_size() {
+    let ctx = egui::Context::default();
+    inspector::setup(&ctx);
+    let mut app = App::new(None);
+    let size = vec2(890., 560.);
+    let svg = render::svg(&app.ed.w, &app.ed.g, Default::default());
+    for _ in 0..3 {
+        frame(&ctx, &mut app, vec![], size);
+    }
+    click(&ctx, &mut app, pos2(643., 28.), size);
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], size);
+    }
+    assert!(ctx.style().visuals.dark_mode);
+    click(&ctx, &mut app, pos2(527., 78.), size);
+    assert!(app.ed.view.light_canvas);
+    click(&ctx, &mut app, pos2(622., 78.), size);
+    assert!(!app.ed.view.grid.visible);
+    click(&ctx, &mut app, pos2(672., 78.), size);
+    assert!(app.ed.view.grid.snap);
+    click(&ctx, &mut app, pos2(834., 162.), size);
+    assert!(app.ed.view.grid.dots && app.ed.view.grid.visible);
+    click(&ctx, &mut app, pos2(725., 234.), size);
+    assert_ne!(app.ed.view.grid.step, 32);
+    click(&ctx, &mut app, pos2(800., 269.), size);
+    assert!(app.ed.view.grid.contrast > 55);
+    click(&ctx, &mut app, pos2(842., 131.), size);
+    assert_eq!(app.ed.view.grid, Default::default());
+    for k in [Key::G, Key::S] {
+        frame(&ctx, &mut app, vec![key(k, true), key(k, false)], size);
+    }
+    assert!(!app.ed.view.grid.visible);
+    assert!(app.ed.view.grid.snap);
+    click(&ctx, &mut app, pos2(643., 28.), size);
+    for _ in 0..2 {
+        frame(&ctx, &mut app, vec![], size);
+    }
+    assert!(!ctx.style().visuals.dark_mode);
+    assert!(!app.ed.dirty);
+    assert_eq!(svg, render::svg(&app.ed.w, &app.ed.g, Default::default()));
+}
+
+#[test]
+fn view_settings_survive_open_and_restart() {
+    use crate::{grid::GridShape, preferences::Preferences};
+    let folder = std::env::temp_dir().join(format!("knotter-rs-view-{}", std::process::id()));
+    let path = folder.join("view.conf");
+    let mut app = App::new(None);
+    app.restore_preferences(path.clone());
+    assert_eq!(app.ed.view, Preferences::default());
+    let ctx = egui::Context::default();
+    inspector::setup(&ctx);
+    let p = &mut app.ed.view;
+    p.dark = true;
+    p.light_canvas = true;
+    p.grid.snap = true;
+    p.grid.visible = false;
+    p.grid.shape = GridShape::Vertical;
+    p.grid.step = 89;
+    p.grid.contrast = 79;
+    p.grid.dots = true;
+    let expected = *p;
+    frame(&ctx, &mut app, vec![], vec2(1000., 700.));
+    app.ed.load(Graph::default(), None);
+    assert_eq!(app.ed.view, expected);
+    let mut reopened = App::new(None);
+    reopened.restore_preferences(path.clone());
+    assert_eq!(reopened.ed.view, expected);
+    std::fs::write(
+        &path,
+        "spacing=0\ncontrast=0\nshape=xyz\ngrid=bad\nsnap=true\n",
+    )
+    .unwrap();
+    let safe = Preferences::read(&path);
+    assert_eq!(safe.grid.step, 32);
+    assert_eq!(safe.grid.contrast, 55);
+    assert_eq!(safe.grid.shape, GridShape::Square);
+    assert!(safe.grid.visible && safe.grid.snap);
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(folder).unwrap();
+}
+
+#[test]
+fn grid_intersections_and_snap_agree_after_pan_and_zoom() {
+    use crate::grid::GridShape;
+    use egui::Shape;
+    let mut ed = Editor::new(Graph::default(), None);
+    let origin = pos2(-91.7, 102.5);
+    let rect = Rect::from_min_max(pos2(12., 24.), pos2(375., 320.));
+    let ctx = egui::Context::default();
+    ed.view.grid.snap = true;
+    for &shape in GridShape::ALL {
+        ed.view.grid.shape = shape;
+        for zoom in [0.03125, 0.25, 1.35, 2.] {
+            ed.zoom = zoom;
+            let spacing = ed.view.grid.spacing(zoom);
+            assert!(spacing * zoom >= 10.);
+            for delta in [vec2(1., 0.), vec2(0., -1.)] {
+                let nudge = ed.view.grid.nudge(delta, zoom);
+                assert!((ed.snap(nudge) - nudge).length() < 0.01);
+            }
+            let q = origin + ed.snap((rect.center() - origin) / zoom) * zoom;
+            assert!(rect.contains(q));
+            for dots in [true, false] {
+                ed.view.grid.dots = dots;
+                let output = ctx.run(Default::default(), |ctx| {
+                    ed.view
+                        .grid
+                        .paint(&ctx.debug_painter(), rect, origin, zoom, false);
+                });
+                let mut hits = 0;
+                for item in output.shapes {
+                    match item.shape {
+                        Shape::Circle(c) => {
+                            assert!(dots);
+                            let p = (c.center - origin) / zoom;
+                            assert!((p - ed.snap(p)).length() * zoom < 0.002);
+                            if (c.center - q).length() < 0.002 {
+                                hits += 1;
+                            }
+                        }
+                        Shape::LineSegment { points: [a, b], .. } => {
+                            assert!(!dots);
+                            let distance = (q - a).dot((b - a).normalized().rot90()).abs();
+                            if distance < 0.002 {
+                                hits += 1;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                assert_eq!(
+                    hits,
+                    if dots {
+                        1
+                    } else if shape == GridShape::Square {
+                        2
+                    } else {
+                        3
+                    },
+                    "{shape:?} at zoom {zoom} with dots={dots}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn grid_contrast_and_visibility_in_both_themes() {
+    use crate::grid::GridOptions;
+    let ctx = egui::Context::default();
+    for dark in [false, true] {
+        for dots in [false, true] {
+            let render = |visible, contrast| {
+                let grid = GridOptions {
+                    visible,
+                    contrast,
+                    dots,
+                    ..Default::default()
+                };
+                let output = ctx.run(Default::default(), |ctx| {
+                    grid.paint(
+                        &ctx.debug_painter(),
+                        Rect::from_min_size(Pos2::ZERO, vec2(280., 210.)),
+                        pos2(0., 0.),
+                        1.,
+                        dark,
+                    );
+                });
+                output
+                    .shapes
+                    .iter()
+                    .filter_map(|item| match &item.shape {
+                        egui::Shape::Circle(c) => Some(c.fill.a()),
+                        egui::Shape::LineSegment { stroke, .. } => Some(stroke.color.a()),
+                        _ => None,
+                    })
+                    .min()
+            };
+            assert_eq!(render(false, 55), None);
+            assert!(render(true, 55).unwrap() >= 50);
+            assert!(render(true, 100) > render(true, 55));
+            assert!(render(true, 55) > render(true, 15));
+        }
+    }
+}

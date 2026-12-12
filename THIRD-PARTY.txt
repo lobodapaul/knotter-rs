@@ -1,6 +1,6 @@
-Knotter RS 0.1.0
+Knotter RS 0.2.0 by Paul Loboda
 
-Includes Knotter code adapted from Mattia Basaglia and its original letter designs and icon. See COPYING and AUTHORS.
+Includes code adapted from Knotter by Mattia Basaglia and the original Knotter letter designs. See COPYING and AUTHORS.
 
 Rust dependency notices
 

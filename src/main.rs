@@ -8,6 +8,7 @@ mod grid;
 mod inspector;
 mod model;
 mod patterns;
+mod preferences;
 mod render;
 mod trace;
 mod weave;
@@ -16,7 +17,10 @@ use model::*;
 use std::path::PathBuf;
 use weave::Weave;
 
-const HELP: &str = "Knotter RS 0.1.0 — Celtic knot editor
+const HELP: &str = concat!(
+    "Knotter RS ",
+    env!("CARGO_PKG_VERSION"),
+    " — Celtic knot editor by Paul Loboda
   knotter-rs [drawing.knot]
   knotter-rs -b input.knot [-o out.svg] [-o out.png]
   knotter-rs --pattern lattice|ring|star|spiral|text [-o out.knot]
@@ -27,7 +31,8 @@ const HELP: &str = "Knotter RS 0.1.0 — Celtic knot editor
   --scale NUMBER        PNG scale, default 2
   --bench N PASSES      time geometry for a square grid of N by N nodes
   -v, --version         version
-  -l, --license         GPL license";
+  -l, --license         GPL license"
+);
 fn bench(size: usize, passes: usize) -> Res<()> {
     if !(2..=200).contains(&size) || !(1..=100_000).contains(&passes) {
         return Err("Use sizes 2 to 200 and 1 to 100000 passes.".into());
@@ -171,6 +176,9 @@ fn start() -> Res<()> {
             }
             if let Err(e) = result {
                 application.error = Some(e)
+            }
+            if let Some(path) = preferences::Preferences::path() {
+                application.restore_preferences(path);
             }
             Ok(Box::new(application))
         }),

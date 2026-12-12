@@ -40,7 +40,37 @@ fn main() {
     {
         println!("cargo:rerun-if-changed=assets/knotter.ico");
         let res = out.join("icon.o");
-        fs::write(out.join("icon.rc"), "1 ICON \"assets/knotter.ico\"\n").unwrap();
+        let version = env!("CARGO_PKG_VERSION");
+        let parts = version.replace('.', ",");
+        let resource = format!(
+            r#"1 ICON "assets/knotter.ico"
+1 VERSIONINFO
+FILEVERSION {parts},0
+PRODUCTVERSION {parts},0
+FILEOS 0x40004
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "Paul Loboda"
+            VALUE "FileDescription", "Knotter RS Celtic knot editor"
+            VALUE "FileVersion", "{version}"
+            VALUE "ProductName", "Knotter RS"
+            VALUE "ProductVersion", "{version}"
+            VALUE "OriginalFilename", "knotter-rs.exe"
+            VALUE "LegalCopyright", "GPL-3.0-or-later. Based on Knotter by Mattia Basaglia."
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END
+"#
+        );
+        fs::write(out.join("icon.rc"), resource).unwrap();
         let tool = env::var("WINDRES").unwrap_or_else(|_| {
             if cfg!(windows) {
                 "windres".into()

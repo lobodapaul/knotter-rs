@@ -32,6 +32,6 @@ for name,ver in sorted(packages):
     authors=', '.join(meta.get('authors',[]))
     index.append(f"{name} {ver}   {license_id}   {' '.join(keys)}   {authors}".rstrip())
     if not keys:print('No packaged license text:',name,ver,license_id)
-result='Knotter RS 0.1.0\n\nIncludes Knotter code adapted from Mattia Basaglia and its original letter designs and icon. See COPYING and AUTHORS.\n\nRust dependency notices\n\nThe identifiers next to each dependency point to the texts below.\nPackage source archives are available at https://crates.io/crates/NAME/VERSION.\n\n'+'\n'.join(index)+'\n\n'
+result='Knotter RS 0.2.0 by Paul Loboda\n\nIncludes code adapted from Knotter by Mattia Basaglia and the original Knotter letter designs. See COPYING and AUTHORS.\n\nRust dependency notices\n\nThe identifiers next to each dependency point to the texts below.\nPackage source archives are available at https://crates.io/crates/NAME/VERSION.\n\n'+'\n'.join(index)+'\n\n'
 for key,text in groups.items():result+=f'\n[{key}]\n{text}\n'
 (root/'THIRD-PARTY.txt').write_text(result)

@@ -111,6 +111,18 @@ fn capture(app: &mut App, name: &str, size: Vec2, k: Option<Key>) {
 fn ui_screens() {
     capture(&mut App::new(None), "window", vec2(1220., 820.), None);
     capture(&mut App::new(None), "mini", vec2(890., 560.), Some(Key::V));
+    let mut dark = App::new(None);
+    dark.ed.view.dark = true;
+    capture(&mut dark, "dark", vec2(1220., 820.), None);
+    let mut mini = App::new(None);
+    mini.ed.view.dark = true;
+    mini.ed.view.grid.shape = crate::grid::GridShape::Triangular;
+    mini.ed.view.grid.snap = true;
+    capture(&mut mini, "triangle", vec2(890., 560.), Some(Key::D));
+    let mut help = App::new(None);
+    help.ed.view.dark = true;
+    help.ed.view.grid.dots = true;
+    capture(&mut help, "help", vec2(890., 560.), Some(Key::F1));
     capture(
         &mut App::new(None),
         "pattern_dialog",

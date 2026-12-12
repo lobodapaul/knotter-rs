@@ -6,41 +6,58 @@ use crate::{
 use eframe::egui::*;
 pub const DARK: Color32 = Color32::from_rgb(29, 49, 57);
 pub const ACCENT: Color32 = Color32::from_rgb(13, 108, 100);
-pub const FAINT: Color32 = Color32::from_rgb(95, 113, 117);
-pub const LINE: Color32 = Color32::from_rgb(218, 226, 225);
-pub const TINT: Color32 = Color32::from_rgb(226, 242, 237);
-pub fn setup(ctx: &Context) {
-    let mut style = Style {
-        visuals: Visuals::light(),
-        ..Style::default()
-    };
-    style.visuals.panel_fill = Color32::WHITE;
-    style.visuals.window_fill = Color32::WHITE;
-    style.visuals.window_stroke = Stroke::new(1., LINE);
-    style.visuals.widgets.noninteractive.bg_stroke = Stroke::new(1., LINE);
-    style.visuals.widgets.noninteractive.fg_stroke = Stroke::new(1., DARK);
-    style.visuals.widgets.inactive.weak_bg_fill = Color32::from_rgb(241, 245, 244);
-    style.visuals.widgets.inactive.bg_fill = Color32::from_rgb(224, 231, 230);
-    style.visuals.widgets.inactive.fg_stroke = Stroke::new(1.5, DARK);
-    style.visuals.widgets.hovered.weak_bg_fill = TINT;
-    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1., ACCENT);
-    style.visuals.widgets.hovered.fg_stroke = Stroke::new(1.5, ACCENT);
-    style.visuals.widgets.active.fg_stroke = Stroke::new(1.5, ACCENT);
-    style.visuals.selection.bg_fill = Color32::from_rgb(174, 222, 212);
-    style.visuals.selection.stroke = Stroke::new(1.5, ACCENT);
-    style.visuals.hyperlink_color = ACCENT;
-    style.visuals.slider_trailing_fill = true;
-    style.spacing.button_padding = vec2(9., 6.);
-    style.spacing.interact_size = vec2(36., 26.);
-    style.spacing.item_spacing = vec2(6., 7.);
-    style.spacing.slider_width = 116.;
-    style.spacing.combo_width = 124.;
-    style.visuals.window_corner_radius = CornerRadius::same(12);
-    style.spacing.window_margin = Margin::same(18);
-    for t in [TextStyle::Body, TextStyle::Button] {
-        style.text_styles.insert(t, FontId::proportional(14.));
+pub fn muted(ui: &Ui) -> Color32 {
+    if ui.visuals().dark_mode {
+        Color32::from_rgb(173, 194, 203)
+    } else {
+        Color32::from_rgb(82, 101, 106)
     }
-    ctx.set_style(style);
+}
+pub fn setup(ctx: &Context) {
+    for theme in [Theme::Light, Theme::Dark] {
+        let mut style = theme.default_style();
+        let dark = theme == Theme::Dark;
+        let rgb = Color32::from_rgb;
+        let choose = |light, night| if dark { night } else { light };
+        let panel = choose(Color32::WHITE, rgb(32, 44, 54));
+        let line = choose(rgb(218, 226, 225), rgb(65, 83, 97));
+        let text = choose(DARK, rgb(233, 242, 244));
+        let accent = choose(ACCENT, rgb(132, 228, 202));
+        let tint = choose(rgb(226, 242, 237), rgb(46, 77, 81));
+        let v = &mut style.visuals;
+        v.panel_fill = panel;
+        v.window_fill = panel;
+        v.extreme_bg_color = choose(rgb(244, 248, 248), rgb(18, 28, 37));
+        v.faint_bg_color = choose(rgb(242, 247, 247), rgb(40, 53, 64));
+        v.window_stroke = Stroke::new(1., line);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1., line);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1., text);
+        v.widgets.inactive.weak_bg_fill = choose(rgb(239, 244, 243), rgb(46, 62, 74));
+        v.widgets.inactive.bg_fill = choose(rgb(215, 226, 225), rgb(68, 88, 102));
+        v.widgets.inactive.fg_stroke = Stroke::new(1.5, text);
+        v.widgets.hovered.weak_bg_fill = tint;
+        v.widgets.hovered.bg_stroke = Stroke::new(1., accent);
+        v.widgets.hovered.fg_stroke = Stroke::new(1.5, accent);
+        v.widgets.active.fg_stroke = Stroke::new(1.5, accent);
+        v.selection.bg_fill = choose(rgb(174, 222, 212), rgb(31, 91, 86));
+        v.selection.stroke = Stroke::new(1.5, accent);
+        v.hyperlink_color = accent;
+        v.warn_fg_color = choose(rgb(147, 81, 16), rgb(255, 194, 120));
+        v.error_fg_color = choose(rgb(161, 38, 47), rgb(255, 144, 153));
+        v.slider_trailing_fill = true;
+        style.spacing.button_padding = vec2(9., 6.);
+        style.spacing.interact_size = vec2(36., 26.);
+        style.spacing.item_spacing = vec2(6., 7.);
+        style.spacing.slider_width = 116.;
+        style.spacing.combo_width = 124.;
+        style.visuals.window_corner_radius = CornerRadius::same(12);
+        style.spacing.window_margin = Margin::same(18);
+        for t in [TextStyle::Body, TextStyle::Button] {
+            style.text_styles.insert(t, FontId::proportional(14.));
+        }
+        ctx.set_style_of(theme, style);
+    }
+    ctx.set_theme(Theme::Light);
 }
 pub fn primary(ui: &mut Ui, text: &str) -> Response {
     ui.add(
@@ -54,7 +71,7 @@ pub fn section(ui: &mut Ui, title: &str) {
     ui.add_space(3.);
     ui.label(
         RichText::new(title)
-            .color(FAINT)
+            .color(muted(ui))
             .size(12.)
             .strong()
             .extra_letter_spacing(1.),
@@ -205,7 +222,7 @@ fn selection(ui: &mut Ui, ed: &mut Editor) {
 pub fn inspector(ui: &mut Ui, ed: &mut Editor) {
     let mut st = ed.g.style.clone();
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Knot style").size(20.).strong().color(DARK));
+        ui.label(RichText::new("Knot style").size(20.).strong());
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui
                 .small_button("Reset")
@@ -247,11 +264,14 @@ pub fn inspector(ui: &mut Ui, ed: &mut Editor) {
             st.colors.pop();
         }
     });
-    ui.weak(format!(
-        "{} loop{}  ·  Colors repeat in order",
-        ed.w.paths.len(),
-        if ed.w.paths.len() == 1 { "" } else { "s" }
-    ));
+    ui.colored_label(
+        muted(ui),
+        format!(
+            "{} loop{}  ·  Colors repeat in order",
+            ed.w.paths.len(),
+            if ed.w.paths.len() == 1 { "" } else { "s" }
+        ),
+    );
     ui.horizontal(|ui| {
         for (label, cols) in [
             ("Celtic", vec![TEAL, GOLD]),
@@ -315,7 +335,7 @@ pub fn inspector(ui: &mut Ui, ed: &mut Editor) {
     slider(ui, "Handle", &mut st.cross.curve, 0.0..=70.);
     if st.cross.gap < st.thickness() {
         ui.colored_label(
-            Color32::from_rgb(147, 81, 16),
+            ui.visuals().warn_fg_color,
             "Increase the gap to separate strands.",
         );
     }
@@ -338,16 +358,69 @@ pub fn inspector(ui: &mut Ui, ed: &mut Editor) {
         ed.changed();
     }
     ui.separator();
-    section(ui, "CANVAS");
+    section(ui, "TRACING IMAGE");
+}
+
+pub fn grid_controls(ui: &mut Ui, ed: &mut Editor) {
     use crate::grid::GridShape;
+    let grid = &mut ed.view.grid;
+    let before = *grid;
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Grid").size(20.).strong());
+        if !grid.visible {
+            ui.label(RichText::new("Hidden").color(muted(ui)));
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui
+                .small_button("Reset")
+                .on_hover_text("Show a square grid with spacing 32 and turn off snapping")
+                .clicked()
+            {
+                *grid = Default::default();
+            }
+        });
+    });
+    ui.horizontal(|ui| {
+        ui.add_sized([78., 22.], Label::new("Display").halign(Align::Min));
+        for (dots, label) in [(false, "Lines"), (true, "Dots")] {
+            if ui
+                .add_sized([82., 27.], SelectableLabel::new(grid.dots == dots, label))
+                .clicked()
+            {
+                grid.dots = dots;
+                grid.visible = true;
+            }
+        }
+    });
     choice(
         ui,
         "Grid type",
-        &mut ed.grid_shape,
+        &mut grid.shape,
         GridShape::ALL,
         GridShape::label,
     );
-    slider(ui, "Grid step", &mut ed.step, 4.0..=128.);
-    ed.step = ed.step.clamp(1., 512.);
-    ui.add_space(12.);
+    ui.horizontal(|ui| {
+        ui.add_sized([78., 22.], Label::new("Spacing").halign(Align::Min));
+        ui.spacing_mut().slider_width = (ui.available_width() - 58.).max(65.);
+        ui.add(Slider::new(&mut grid.step, 1..=512).logarithmic(true))
+            .on_hover_text(
+                "Grid spacing in drawing units. Click the number to type an exact value.",
+            );
+    });
+    ui.horizontal(|ui| {
+        ui.add_sized([78., 22.], Label::new("Contrast").halign(Align::Min));
+        ui.spacing_mut().slider_width = (ui.available_width() - 58.).max(65.);
+        ui.add(Slider::new(&mut grid.contrast, 15..=100).suffix("%"));
+    });
+    if *grid != before {
+        grid.visible = true;
+    }
+    let effective = grid.spacing(ed.zoom);
+    if (grid.visible || grid.snap) && effective > grid.step as f32 {
+        ui.colored_label(
+            ui.visuals().hyperlink_color,
+            format!("Grid step {effective:.0} at this zoom"),
+        );
+    }
+    ui.separator();
 }

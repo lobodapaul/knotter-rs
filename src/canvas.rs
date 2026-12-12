@@ -6,8 +6,6 @@ use crate::{
 };
 use eframe::egui::*;
 use std::collections::HashSet;
-const BLUE: Color32 = Color32::from_rgb(30, 104, 199);
-const MARK: Color32 = Color32::from_rgb(190, 71, 29);
 #[derive(Clone, PartialEq)]
 struct View {
     revision: u64,
@@ -45,7 +43,21 @@ impl Canvas {
         let (rect, r) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let ctx = ui.ctx();
         let paint = ui.painter_at(rect);
-        paint.rect_filled(rect, 0, Color32::from_rgb(248, 249, 247));
+        let dark = ed.view.dark && !ed.view.light_canvas;
+        let (paper, blue, mark) = if dark {
+            (
+                Color32::from_rgb(18, 27, 36),
+                Color32::from_rgb(122, 194, 255),
+                Color32::from_rgb(255, 153, 92),
+            )
+        } else {
+            (
+                Color32::from_rgb(248, 249, 247),
+                Color32::from_rgb(30, 104, 199),
+                Color32::from_rgb(190, 71, 29),
+            )
+        };
+        paint.rect_filled(rect, 0, paper);
         if ed.fit {
             ed.fit_to(rect.size())
         }
@@ -241,10 +253,9 @@ impl Canvas {
         if let Some(trace) = &self.trace {
             trace.paint(&paint, screen(trace.center), ed.zoom);
         }
-        if ed.grid {
-            ed.grid_shape
-                .dots(&paint, rect, screen(Vec2::ZERO), ed.step * ed.zoom);
-        }
+        ed.view
+            .grid
+            .paint(&paint, rect, screen(Vec2::ZERO), ed.zoom, dark);
         let px = ctx
             .pixels_per_point()
             .min((8_000_000. / rect.area().max(1.)).sqrt());
@@ -283,14 +294,22 @@ impl Canvas {
                 Align2::CENTER_CENTER,
                 "Draw your first knot",
                 FontId::proportional(23.),
-                Color32::from_rgb(30, 61, 63),
+                if dark {
+                    Color32::WHITE
+                } else {
+                    Color32::from_rgb(30, 61, 63)
+                },
             );
             paint.text(
                 rect.center() + vec2(0., 18.),
                 Align2::CENTER_CENTER,
                 "Choose Draw and click two points, or start with a pattern.",
                 FontId::proportional(15.),
-                Color32::from_gray(90),
+                if dark {
+                    Color32::from_gray(207)
+                } else {
+                    Color32::from_gray(90)
+                },
             );
         }
         if ed.overlay {
@@ -303,9 +322,9 @@ impl Canvas {
                 let selected = ed.edge == Some(i);
                 let hovered = edge == Some(i);
                 let color = if selected || hovered {
-                    MARK
+                    mark
                 } else {
-                    Color32::from_rgba_unmultiplied(26, 101, 189, 158)
+                    blue.gamma_multiply(0.73)
                 };
                 let s = Stroke::new(if selected || hovered { 2.5 } else { 1.2 }, color);
                 let c = a + (b - a) * e.style.apply(ed.g.style.cross).slide;
@@ -322,7 +341,7 @@ impl Canvas {
                         paint.line_segment([c - n * 6., c + n * 6.], s);
                     }
                     Kind::Inverted => {
-                        paint.circle(c, 4., Color32::WHITE, s);
+                        paint.circle(c, 4., paper, s);
                     }
                     Kind::Regular => (),
                 }
@@ -333,28 +352,28 @@ impl Canvas {
                     continue;
                 }
                 let marked = ed.selected.contains(&i) || ed.anchor == Some(i);
-                let color = if marked { MARK } else { BLUE };
+                let color = if marked { mark } else { blue };
                 if merge == Some(i) || node == Some(i) {
                     paint.circle_stroke(p, 9., Stroke::new(1.5, color));
                 }
                 paint.circle(
                     p,
                     if marked { 5.5 } else { 4. },
-                    if marked { color } else { Color32::WHITE },
+                    if marked { color } else { paper },
                     Stroke::new(1.8, color),
                 );
             }
             if ed.tool == Tool::Draw && active {
                 let end = screen(node.map_or_else(|| ed.snap(p), |i| ed.g.nodes[i].p));
                 if let Some(i) = ed.anchor {
-                    paint.line_segment([screen(ed.g.nodes[i].p), end], Stroke::new(1.8, BLUE));
+                    paint.line_segment([screen(ed.g.nodes[i].p), end], Stroke::new(1.8, blue));
                 }
-                paint.circle_stroke(end, 6., Stroke::new(1.5, BLUE));
+                paint.circle_stroke(end, 6., Stroke::new(1.5, blue));
             }
         }
         if let Some(area) = selection {
             paint.rect_filled(area, 0, Color32::from_rgba_unmultiplied(42, 118, 202, 24));
-            paint.rect_stroke(area, 0, Stroke::new(1., BLUE), StrokeKind::Inside);
+            paint.rect_stroke(area, 0, Stroke::new(1., blue), StrokeKind::Inside);
         }
         err
     }

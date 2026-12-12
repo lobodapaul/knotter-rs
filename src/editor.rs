@@ -48,10 +48,7 @@ pub struct Editor {
     pub edge: Option<usize>,
     pub anchor: Option<usize>,
     pub tool: Tool,
-    pub grid: bool,
-    pub grid_shape: crate::grid::GridShape,
-    pub snap: bool,
-    pub step: f32,
+    pub view: crate::preferences::Preferences,
     pub overlay: bool,
     pub fit: bool,
     pub zoom: f32,
@@ -77,10 +74,7 @@ impl Editor {
             edge: None,
             anchor: None,
             tool: if empty { Tool::Draw } else { Tool::Select },
-            grid: true,
-            grid_shape: crate::grid::GridShape::Square,
-            snap: false,
-            step: 32.,
+            view: Default::default(),
             overlay: empty,
             fit: true,
             zoom: 1.,
@@ -94,10 +88,12 @@ impl Editor {
         }
     }
     pub fn load(&mut self, g: Graph, path: Option<PathBuf>) {
+        let view = self.view;
         let clipboard = self.clipboard.take();
         let revision = self.revision;
         *self = Self::new(g, path);
         self.revision = revision + 1;
+        self.view = view;
         self.clipboard = clipboard;
     }
     pub fn mark_saved(&mut self, path: PathBuf) {
@@ -167,8 +163,9 @@ impl Editor {
         self.tool(Tool::Select)
     }
     pub fn snap(&self, p: Point) -> Point {
-        if self.snap {
-            self.grid_shape.nearest(p, self.step)
+        let grid = self.view.grid;
+        if grid.snap {
+            grid.shape.nearest(p, grid.spacing(self.zoom))
         } else {
             p
         }
@@ -247,7 +244,9 @@ impl Editor {
     pub fn paste(&mut self) -> Res<()> {
         if let Some(g) = self.clipboard.clone() {
             self.begin();
-            let list = self.g.append(&g, Vec2::splat(self.step))?;
+            let list = self
+                .g
+                .append(&g, Vec2::splat(self.view.grid.spacing(self.zoom)))?;
             self.deselect();
             self.selected = list;
             self.tool(Tool::Select);

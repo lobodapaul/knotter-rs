@@ -1,17 +1,19 @@
 Target amd64-unicode
 Unicode true
 Name "Knotter RS"
-OutFile "..\dist\Knotter-RS-0.1.0-Setup-x64.exe"
+OutFile "..\dist\Knotter-RS-0.2.0-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Programs\Knotter RS"
 InstallDirRegKey HKCU "Software\KnotterRS" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-Icon "..\assets\knotter.ico"
-UninstallIcon "..\assets\knotter.ico"
-VIProductVersion "0.1.0.0"
+!define MUI_ICON "..\assets\knotter.ico"
+!define MUI_UNICON "..\assets\knotter.ico"
+VIProductVersion "0.2.0.0"
 VIAddVersionKey "ProductName" "Knotter RS"
+VIAddVersionKey "ProductVersion" "0.2.0"
+VIAddVersionKey "CompanyName" "Paul Loboda"
 VIAddVersionKey "FileDescription" "Knotter RS installer"
-VIAddVersionKey "FileVersion" "0.1.0"
+VIAddVersionKey "FileVersion" "0.2.0"
 VIAddVersionKey "LegalCopyright" "GPL-3.0-or-later. Based on Knotter by Mattia Basaglia."
 !include "MUI2.nsh"
 !define MUI_ABORTWARNING
@@ -37,7 +39,8 @@ Section "Knotter RS"
   CreateShortcut "$SMPROGRAMS\Knotter RS.lnk" "$INSTDIR\knotter-rs.exe"
   WriteRegStr HKCU "Software\KnotterRS" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${UNKEY}" "DisplayName" "Knotter RS"
-  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "0.1.0"
+  WriteRegStr HKCU "${UNKEY}" "Publisher" "Paul Loboda"
+  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "0.2.0"
   WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\knotter-rs.exe"
   WriteRegStr HKCU "${UNKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'

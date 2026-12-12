@@ -236,7 +236,11 @@ fn tag(buf: &mut String, key: &str, v: Option<f32>) {
 }
 pub fn encode(g: &Graph) -> String {
     let st = &g.style;
-    let mut s=String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<knot version=\"4\" generator=\"Knotter RS 0.1.0\">\n  <style>\n    <colors>\n");
+    let mut s = String::from(concat!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<knot version=\"4\" generator=\"Knotter RS ",
+        env!("CARGO_PKG_VERSION"),
+        "\">\n  <style>\n    <colors>\n"
+    ));
     for &c in &st.colors {
         writeln!(s, "      <color alpha=\"{}\">{}</color>", c[3], hex(c)).unwrap()
     }

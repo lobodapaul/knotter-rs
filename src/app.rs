@@ -6,6 +6,7 @@ use crate::{
     inspector::*,
     model::{Graph, Point, Res},
     patterns::Patterns,
+    preferences::Preferences,
     render::{self, Output},
 };
 use eframe::egui::*;
@@ -29,6 +30,8 @@ enum Command {
 pub struct App {
     pub ed: Editor,
     canvas: Canvas,
+    logo: Option<TextureHandle>,
+    preferences: Option<(PathBuf, Preferences)>,
     patterns: Patterns,
     patterns_open: bool,
     file_dialog: FileDialog,
@@ -62,6 +65,8 @@ impl App {
         Self {
             ed,
             canvas: Canvas::default(),
+            logo: None,
+            preferences: None,
             patterns: Patterns::default(),
             patterns_open: false,
             file_dialog: FileDialog::default(),
@@ -77,6 +82,31 @@ impl App {
             status: None,
             last_title: String::new(),
         }
+    }
+    pub fn restore_preferences(&mut self, path: PathBuf) {
+        self.ed.view = Preferences::read(&path);
+        self.preferences = Some((path, self.ed.view));
+    }
+    fn store_preferences(&mut self, ctx: &Context) {
+        if let Some((path, saved)) = &mut self.preferences {
+            if *saved != self.ed.view {
+                *saved = self.ed.view;
+                if let Err(e) = self.ed.view.save(path) {
+                    self.notify(ctx, format!("Could not save view settings. {e}"));
+                }
+            }
+        }
+    }
+    fn logo(&mut self, ctx: &Context) -> TextureId {
+        self.logo
+            .get_or_insert_with(|| {
+                let png = image::load_from_memory(include_bytes!("../assets/knotter-64.png"))
+                    .expect("valid built-in logo")
+                    .into_rgba8();
+                let image = ColorImage::from_rgba_unmultiplied([64, 64], png.as_raw());
+                ctx.load_texture("Knotter RS", image, TextureOptions::LINEAR)
+            })
+            .id()
     }
     fn modal(&self) -> bool {
         self.job.is_some()
@@ -308,10 +338,10 @@ impl App {
                 self.ed.fit = true
             }
             if hit(Key::G) {
-                self.ed.grid = !self.ed.grid
+                self.ed.view.grid.visible = !self.ed.view.grid.visible
             }
             if hit(Key::S) {
-                self.ed.snap = !self.ed.snap
+                self.ed.view.grid.snap = !self.ed.view.grid.snap
             }
             if hit(Key::P) {
                 self.preview()
@@ -329,10 +359,10 @@ impl App {
                     self.ed.transform(
                         0.,
                         Point::splat(1.),
-                        d * if mods.shift || self.ed.snap {
-                            self.ed.step
+                        if mods.shift || self.ed.view.grid.snap {
+                            self.ed.view.grid.nudge(d, self.ed.zoom)
                         } else {
-                            1.
+                            d
                         },
                     )
                 }
@@ -380,7 +410,11 @@ impl App {
             .frame(
                 Frame::new()
                     .inner_margin(Margin::symmetric(16, 9))
-                    .fill(DARK),
+                    .fill(if self.ed.view.dark {
+                        Color32::from_rgb(13, 21, 29)
+                    } else {
+                        DARK
+                    }),
             )
             .show(ctx, |ui| {
                 if !enabled {
@@ -388,37 +422,26 @@ impl App {
                 }
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.;
-                    let (r, _) = ui.allocate_exact_size(vec2(30., 32.), Sense::hover());
-                    for j in [0., 1., 2.] {
-                        let t = j * std::f32::consts::TAU / 3.;
-                        let mut ring = Vec::new();
-                        for i in 0..=32 {
-                            let a = i as f32 * std::f32::consts::TAU / 32.;
-                            ring.push(
-                                r.center()
-                                    + Vec2::angled(t) * (10. * a.cos() + 3.5)
-                                    + Vec2::angled(t + std::f32::consts::FRAC_PI_2)
-                                        * (6. * a.sin()),
-                            );
-                        }
-                        ui.painter().add(eframe::egui::Shape::line(
-                            ring,
-                            Stroke::new(2., Color32::from_rgb(129, 221, 191)),
-                        ));
+                    ui.image((self.logo(ctx), vec2(36., 36.)));
+                    let (title, _) = ui.allocate_exact_size(vec2(112., 37.), Sense::hover());
+                    ui.painter().text(
+                        title.left_top() - vec2(0., 2.),
+                        Align2::LEFT_TOP,
+                        "Knotter RS",
+                        FontId::proportional(20.),
+                        Color32::WHITE,
+                    );
+                    ui.painter().text(
+                        title.left_bottom(),
+                        Align2::LEFT_BOTTOM,
+                        "by Paul Loboda",
+                        FontId::proportional(12.),
+                        Color32::from_rgb(161, 222, 206),
+                    );
+                    if ui.available_width() < 770. {
+                        ui.spacing_mut().button_padding.x = 6.;
+                        ui.spacing_mut().item_spacing.x = 4.;
                     }
-                    ui.label(
-                        RichText::new("Knotter")
-                            .size(22.)
-                            .color(Color32::WHITE)
-                            .strong(),
-                    );
-                    ui.label(
-                        RichText::new("RS")
-                            .size(13.)
-                            .color(Color32::from_rgb(129, 221, 191))
-                            .strong(),
-                    );
-                    ui.add_space(14.);
                     let top = |ui: &mut Ui, label: &str, enabled: bool| {
                         ui.add_enabled(
                             enabled,
@@ -474,6 +497,18 @@ impl App {
                         {
                             self.patterns_open = true
                         }
+                        let next = if self.ed.view.dark {
+                            "Light mode"
+                        } else {
+                            "Dark mode"
+                        };
+                        if top(ui, next, true)
+                            .on_hover_text("Switch between dark and light themes")
+                            .clicked()
+                        {
+                            self.ed.view.dark = !self.ed.view.dark;
+                            ctx.request_repaint();
+                        }
                     });
                 });
             });
@@ -481,7 +516,7 @@ impl App {
             .exact_height(48.)
             .frame(
                 Frame::new()
-                    .fill(Color32::WHITE)
+                    .fill(ctx.style().visuals.panel_fill)
                     .inner_margin(Margin::symmetric(15, 8)),
             )
             .show(ctx, |ui| {
@@ -496,12 +531,12 @@ impl App {
                                 Button::new(RichText::new(title).color(if current {
                                     Color32::WHITE
                                 } else {
-                                    DARK
+                                    ui.visuals().text_color()
                                 }))
                                 .fill(if current {
                                     ACCENT
                                 } else {
-                                    Color32::from_rgb(239, 244, 243)
+                                    ui.visuals().widgets.inactive.weak_bg_fill
                                 }),
                             )
                             .on_hover_text(hint)
@@ -540,10 +575,16 @@ impl App {
                             self.ed.zoom = (self.ed.zoom * 0.8).max(0.00001)
                         }
                         ui.add_space(6.);
-                        ui.checkbox(&mut self.ed.snap, "Snap")
+                        ui.checkbox(&mut self.ed.view.grid.snap, "Snap")
                             .on_hover_text("Snap to grid  ·  S");
-                        ui.checkbox(&mut self.ed.grid, "Grid")
+                        ui.checkbox(&mut self.ed.view.grid.visible, "Grid")
                             .on_hover_text("Show grid  ·  G");
+                        if self.ed.view.dark {
+                            ui.checkbox(&mut self.ed.view.light_canvas, "Light canvas")
+                                .on_hover_text(
+                                "Use light paper for dark designs. Export colors stay the same.",
+                            );
+                        }
                     });
                 });
             });
@@ -553,7 +594,7 @@ impl App {
             .exact_height(32.)
             .frame(
                 Frame::new()
-                    .fill(Color32::WHITE)
+                    .fill(ctx.style().visuals.panel_fill)
                     .inner_margin(Margin::symmetric(14, 3)),
             )
             .show(ctx, |ui| {
@@ -565,7 +606,12 @@ impl App {
                         e.g.edges.len(),
                         e.w.paths.len()
                     );
-                    ui.label(RichText::new(label).size(13.).color(ACCENT).strong());
+                    ui.label(
+                        RichText::new(label)
+                            .size(13.)
+                            .color(ui.visuals().hyperlink_color)
+                            .strong(),
+                    );
                     ui.separator();
                     let msg = match &self.status {
                         Some((msg, end)) if ctx.input(|i| i.time) < *end => msg.clone(),
@@ -579,7 +625,7 @@ impl App {
                             .2
                             .into(),
                     };
-                    ui.add(Label::new(RichText::new(msg).color(FAINT).size(13.)).truncate());
+                    ui.add(Label::new(RichText::new(msg).color(muted(ui)).size(13.)).truncate());
                 });
             });
     }
@@ -689,35 +735,48 @@ impl App {
         } else if self.help {
             let resp = Modal::new("help".into()).show(ctx, |ui| {
                 ui.set_width(465.);
-                ui.heading("Knotter RS   0.1.0");
+                ui.horizontal(|ui| {
+                    ui.image((self.logo(ctx), vec2(44., 44.)));
+                    ui.vertical(|ui| {
+                        ui.heading(concat!("Knotter RS   ", env!("CARGO_PKG_VERSION")));
+                        ui.label("Rust edition created by Paul Loboda");
+                    });
+                });
                 let intro = "Each edge creates a crossing. Move a node to reshape the knot.";
                 ui.label(intro);
                 ui.separator();
-                Grid::new("help-keys")
-                    .spacing(vec2(18., 8.))
+                ScrollArea::vertical()
+                    .max_height(ctx.screen_rect().height() * 0.55)
                     .show(ui, |ui| {
-                        for (keys, what) in [
-                            ("D", "Draw a chain. Right-click or Esc to finish."),
-                            ("V", "Select, drag a box or Shift-click more nodes."),
-                            ("Double-click", "Split an edge in Select mode."),
-                            ("Drag onto node", "Merge two nodes in Select mode."),
-                            ("C", "Cycle regular, inverted, wall and hole."),
-                            ("E / Delete", "Erase an item or delete the selection."),
-                            ("H / Space + drag", "Pan. Use the wheel to zoom."),
-                            ("P / F / G / S", "Preview, fit, toggle grid or snap."),
-                            ("I / Ctrl+E", "Insert a pattern or export artwork."),
-                            ("Ctrl+A / Ctrl+D", "Select all or duplicate selection."),
-                            ("Ctrl+C, X, V", "Copy, cut and paste inside Knotter RS."),
-                            ("Ctrl+Z / Ctrl+Y", "Undo or redo."),
-                            ("Ctrl+N, O, S", "New, open or save a project."),
-                        ] {
-                            ui.colored_label(ACCENT, keys);
-                            ui.label(what);
-                            ui.end_row();
-                        }
+                        Grid::new("help-keys")
+                            .spacing(vec2(18., 8.))
+                            .show(ui, |ui| {
+                                for (keys, what) in [
+                                    ("D", "Draw a chain. Right-click or Esc to finish."),
+                                    ("V", "Select, drag a box or Shift-click more nodes."),
+                                    ("Double-click", "Split an edge in Select mode."),
+                                    ("Drag onto node", "Merge two nodes in Select mode."),
+                                    ("C", "Cycle regular, inverted, wall and hole."),
+                                    ("E / Delete", "Erase an item or delete the selection."),
+                                    ("H / Space + drag", "Pan. Use the wheel to zoom."),
+                                    ("P / F / G / S", "Preview, fit, toggle grid or snap."),
+                                    ("I / Ctrl+E", "Insert a pattern or export artwork."),
+                                    ("Ctrl+A / Ctrl+D", "Select all or duplicate selection."),
+                                    ("Ctrl+C, X, V", "Copy, cut and paste inside Knotter RS."),
+                                    ("Ctrl+Z / Ctrl+Y", "Undo or redo."),
+                                    ("Ctrl+N, O, S", "New, open or save a project."),
+                                ] {
+                                    ui.colored_label(ui.visuals().hyperlink_color, keys);
+                                    ui.label(what);
+                                    ui.end_row();
+                                }
+                            });
                     });
                 ui.separator();
-                ui.weak("Based on Knotter by Mattia Basaglia. GPL v3 or later.");
+                ui.colored_label(
+                    muted(ui),
+                    "Based on Knotter by Mattia Basaglia. GPL v3 or later.",
+                );
                 primary(ui, "Close").clicked()
             });
             if resp.inner || resp.should_close() {
@@ -726,6 +785,10 @@ impl App {
         }
     }
     pub fn frame(&mut self, ctx: &Context) {
+        let theme = Theme::from_dark_mode(self.ed.view.dark);
+        if ctx.theme() != theme {
+            ctx.set_theme(theme);
+        }
         if ctx.input(|i| i.viewport().close_requested()) && !self.closing && self.ed.dirty {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             if !self.modal() {
@@ -744,12 +807,13 @@ impl App {
             .frame(
                 Frame::new()
                     .inner_margin(Margin::symmetric(14, 14))
-                    .fill(Color32::WHITE),
+                    .fill(ctx.style().visuals.panel_fill),
             )
             .show(ctx, |ui| {
                 if !enabled {
                     ui.disable()
                 }
+                grid_controls(ui, &mut self.ed);
                 ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -793,7 +857,8 @@ impl App {
         });
         self.dialogs(ctx);
         if !ctx.input(|i| i.pointer.any_down()) {
-            self.ed.finish_gesture()
+            self.ed.finish_gesture();
+            self.store_preferences(ctx);
         }
         let title = self.title();
         if title != self.last_title {
