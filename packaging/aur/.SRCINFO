@@ -1,0 +1,24 @@
+pkgbase = knotter-rs
+	pkgdesc = Celtic knot editor with mirror drawing and SVG, EPS and PNG export
+	pkgver = 0.3.0
+	pkgrel = 1
+	url = https://github.com/lobodapaul/knotter-rs
+	arch = x86_64
+	license = GPL-3.0-or-later
+	makedepends = cargo
+	depends = glibc
+	depends = gcc-libs
+	depends = libglvnd
+	depends = libx11
+	depends = libxcb
+	depends = libxcursor
+	depends = libxi
+	depends = libxrandr
+	depends = libxkbcommon
+	depends = libxkbcommon-x11
+	depends = wayland
+	options = !debug
+	source = https://github.com/lobodapaul/knotter-rs/releases/download/v0.3.0/Knotter-RS-0.3.0-Source.zip
+	sha256sums = 2e5859726c0c6b1f73c97c38baf7a53a3b3d578d860e5569fee209e5843e131b
+
+pkgname = knotter-rs

@@ -1,0 +1,53 @@
+# Maintainer: Paul Loboda <368368701+lobodapaul@users.noreply.github.com>
+# SPDX-License-Identifier: GPL-3.0-or-later
+pkgname=knotter-rs
+pkgver=0.3.0
+pkgrel=1
+pkgdesc='Celtic knot editor with mirror drawing and SVG, EPS and PNG export'
+arch=('x86_64')
+url='https://github.com/lobodapaul/knotter-rs'
+license=('GPL-3.0-or-later')
+depends=('glibc' 'gcc-libs' 'libglvnd' 'libx11' 'libxcb' 'libxcursor' 'libxi'
+         'libxrandr' 'libxkbcommon' 'libxkbcommon-x11' 'wayland')
+makedepends=('cargo')
+options=('!debug')
+source=("$url/releases/download/v$pkgver/Knotter-RS-$pkgver-Source.zip")
+sha256sums=('2e5859726c0c6b1f73c97c38baf7a53a3b3d578d860e5569fee209e5843e131b')
+
+prepare() {
+    cd "Knotter-RS-$pkgver"
+    cargo fetch --locked --target "$CARCH-unknown-linux-gnu"
+}
+
+build() {
+    cd "Knotter-RS-$pkgver"
+    cargo build --release --frozen --target-dir target
+}
+
+check() {
+    cd "Knotter-RS-$pkgver"
+    cargo test --release --frozen --target-dir target
+    target/release/knotter-rs -b examples/fourfold.knot --stroke-to-path \
+        -o "$srcdir/fourfold.svg" -o "$srcdir/fourfold.eps" -o "$srcdir/fourfold.png"
+    local ext
+    for ext in svg eps png; do
+        test -s "$srcdir/fourfold.$ext"
+    done
+}
+
+package() {
+    cd "Knotter-RS-$pkgver"
+    local size
+    local icons="$pkgdir/usr/share/icons/hicolor"
+    local docs="$pkgdir/usr/share/doc/$pkgname"
+    install -Dm755 "target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
+    install -Dm644 "packaging/$pkgname.desktop" -t "$pkgdir/usr/share/applications"
+    install -Dm644 "packaging/$pkgname.xml" -t "$pkgdir/usr/share/mime/packages"
+    for size in 16 24 32 48 64 128 256; do
+        install -Dm644 "assets/knotter-$size.png" "$icons/${size}x$size/apps/$pkgname.png"
+    done
+    install -Dm644 assets/knotter.png "$icons/512x512/apps/$pkgname.png"
+    install -Dm644 AUTHORS README.md -t "$docs"
+    install -Dm644 examples/*.knot -t "$docs/examples"
+    install -Dm644 COPYING THIRD-PARTY.txt -t "$pkgdir/usr/share/licenses/$pkgname"
+}

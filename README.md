@@ -23,6 +23,30 @@ sudo apt install ./knotter-rs_0.3.0-1_amd64.deb
 
 Open **Knotter RS** from the application menu or run `knotter-rs`. To remove it, run `sudo apt remove knotter-rs`.
 
+### Arch Linux, CachyOS and Manjaro (x86-64)
+
+Download the [pacman package](https://github.com/lobodapaul/knotter-rs/releases/download/v0.3.0/knotter-rs-0.3.0-1-x86_64.pkg.tar.zst) and [Arch checksums](https://github.com/lobodapaul/knotter-rs/releases/download/v0.3.0/Knotter-RS-0.3.0-Arch.sha256) to the same directory. The prebuilt package is unsigned and needs glibc 2.43 or newer. Run these commands from that directory.
+
+```sh
+sha256sum --check --ignore-missing Knotter-RS-0.3.0-Arch.sha256 &&
+    sudo pacman -U ./knotter-rs-0.3.0-1-x86_64.pkg.tar.zst
+```
+
+Launch **Knotter RS** from the application menu or run `knotter-rs`. Open an example from `/usr/share/doc/knotter-rs/examples/`. To uninstall, run `sudo pacman -R knotter-rs`.
+
+#### Build locally with makepkg
+
+The [AUR build files](packaging/aur) are hosted here on GitHub. The [source package](https://github.com/lobodapaul/knotter-rs/releases/download/v0.3.0/knotter-rs-0.3.0-1.src.tar.gz) contains the same PKGBUILD and .SRCINFO. To compile against your own system libraries, install `base-devel` and `git`, then run the following as a regular user.
+
+```sh
+git clone https://github.com/lobodapaul/knotter-rs.git
+cd knotter-rs/packaging/aur
+less PKGBUILD
+makepkg -si
+```
+
+The recipe checks the release source archive against its SHA-256 hash, fetches the Rust dependencies pinned in `Cargo.lock`, runs the test suite and checks three export formats. For a new release, update the version and checksum in `PKGBUILD` and regenerate the metadata with `makepkg --printsrcinfo > .SRCINFO`.
+
 ## Make your first design
 
 1. Choose **+ Pattern** to preview a lattice, ring, polygon, star, spiral or knotted text. **Plugins → Insert → Insert Polygon** lets you set the number of sides and add a center node with spokes. **Replace design** keeps an undo step. **Insert into design** places selected nodes at the center of the current view and uses the current knot style.

@@ -2,3 +2,8 @@
 /dist/
 /benchmark/original-bench
 *.tmp
+/packaging/aur/pkg/
+/packaging/aur/src/
+/packaging/aur/*.pkg.tar.*
+/packaging/aur/*.src.tar.*
+/packaging/aur/*-Source.zip
