@@ -1,4 +1,4 @@
-Knotter RS 0.2.0 by Paul Loboda
+Knotter RS 0.3.0 by Paul Loboda
 
 Includes code adapted from Knotter by Mattia Basaglia and the original Knotter letter designs. See COPYING and AUTHORS.
 

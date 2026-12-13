@@ -1,11 +1,13 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod actions;
 mod app;
 mod canvas;
 mod editor;
 mod format;
 mod grid;
 mod inspector;
+mod mirror;
 mod model;
 mod patterns;
 mod preferences;
@@ -22,11 +24,12 @@ const HELP: &str = concat!(
     env!("CARGO_PKG_VERSION"),
     " — Celtic knot editor by Paul Loboda
   knotter-rs [drawing.knot]
-  knotter-rs -b input.knot [-o out.svg] [-o out.png]
-  knotter-rs --pattern lattice|ring|star|spiral|text [-o out.knot]
+  knotter-rs -b input.knot [-o out.svg] [-o out.eps] [-o out.png]
+  knotter-rs --pattern lattice|polygon|ring|star|spiral|text [-o out.knot]
   -b, --no-gui          run without opening a window
   -g, --graph           add graph to subsequent exports (-ng to disable)
   -a, --antialias       antialias PNG (-na to disable)
+  --stroke-to-path      turn SVG strokes into filled paths (--strokes to reset)
   --white               solid white background (default transparent)
   --scale NUMBER        PNG scale, default 2
   --bench N PASSES      time geometry for a square grid of N by N nodes
@@ -85,6 +88,8 @@ fn start() -> Res<()> {
             "-ng" | "--no-graph" => opt.graph = false,
             "-a" | "--antialias" => opt.aa = true,
             "-na" | "--no-antialias" => opt.aa = false,
+            "--stroke-to-path" => opt.outlined = true,
+            "--strokes" => opt.outlined = false,
             "--white" => opt.white = true,
             "--scale" => {
                 opt.scale = next()?
@@ -111,6 +116,7 @@ fn start() -> Res<()> {
                 settings.kind = match next()?.to_string_lossy().as_ref() {
                     "lattice" => Pattern::Lattice,
                     "ring" => Pattern::Ring,
+                    "polygon" => Pattern::Polygon,
                     "spiral" => Pattern::Spiral,
                     "star" => Pattern::Star,
                     "text" => Pattern::Text,

@@ -13,6 +13,7 @@ use eframe::egui::*;
 pub enum Pattern {
     Lattice,
     Ring,
+    Polygon,
     Star,
     Spiral,
     Text,
@@ -23,6 +24,8 @@ pub struct Settings {
     cols: usize,
     rows: usize,
     sides: usize,
+    pub polygon_sides: usize,
+    pub middle: bool,
     rings: usize,
     spacing: f32,
     text: String,
@@ -34,6 +37,8 @@ impl Default for Settings {
             cols: 6,
             rows: 4,
             sides: 12,
+            polygon_sides: 5,
+            middle: true,
             rings: 3,
             spacing: 64.,
             text: "Knotter".into(),
@@ -45,6 +50,26 @@ impl Settings {
         use std::f32::consts::TAU;
         let s = self.spacing;
         let mut g = match self.kind {
+            Pattern::Polygon => {
+                let mut g = Graph::default();
+                let n = self.polygon_sides;
+                if !(3..=256).contains(&n) {
+                    return Err("Use 3 to 256 sides.".into());
+                }
+                for i in 0..n {
+                    g.push(Point::angled(-TAU * i as f32 / n as f32) * (s * 1.5));
+                }
+                for i in 0..n {
+                    g.link(i, (i + 1) % n);
+                }
+                if self.middle {
+                    let center = g.push(Point::ZERO);
+                    for i in 0..n {
+                        g.link(center, i);
+                    }
+                }
+                g
+            }
             Pattern::Lattice => Graph::lattice(self.cols, self.rows, s),
             Pattern::Ring | Pattern::Star => {
                 Graph::radial(self.sides, self.rings, self.kind == Pattern::Star, s)
@@ -118,6 +143,7 @@ impl Patterns {
                 for (p, label) in [
                     (Pattern::Lattice, "Lattice"),
                     (Pattern::Ring, "Ring"),
+                    (Pattern::Polygon, "Polygon"),
                     (Pattern::Star, "Star"),
                     (Pattern::Spiral, "Spiral"),
                     (Pattern::Text, "Text"),
@@ -128,6 +154,10 @@ impl Patterns {
             let s = &mut self.settings;
             ui.spacing_mut().slider_width = 220.;
             match s.kind {
+                Pattern::Polygon => {
+                    ui.checkbox(&mut s.middle, "Node at Center");
+                    ui.add(Slider::new(&mut s.polygon_sides, 3..=256).text("Sides"));
+                }
                 Pattern::Lattice => {
                     ui.add(Slider::new(&mut s.cols, 2..=60).text("Columns"));
                     ui.add(Slider::new(&mut s.rows, 2..=60).text("Rows"));

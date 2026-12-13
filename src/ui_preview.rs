@@ -6,12 +6,29 @@ use crate::{
 };
 use eframe::egui::{epaint::Primitive, *};
 use std::collections::HashMap;
-fn capture(app: &mut App, name: &str, size: Vec2, k: Option<Key>) {
+pub(crate) fn capture(app: &mut App, name: &str, size: Vec2, k: Option<Key>) {
+    capture_input(app, name, size, k, None);
+}
+fn capture_input(
+    app: &mut App,
+    name: &str,
+    size: Vec2,
+    k: Option<Key>,
+    mouse: Option<(Pos2, Pos2)>,
+) {
     let ctx = Context::default();
     inspector::setup(&ctx);
     let mut tex = HashMap::new();
-    for f in 0..8 {
-        let events = if f == 3 {
+    for f in 0..14 {
+        let events = if let Some((p, q)) = mouse {
+            match f {
+                2 => vec![Event::PointerMoved(p)],
+                3 => vec![crate::tests::pointer(p, true)],
+                4 => vec![crate::tests::pointer(p, false)],
+                7 => vec![Event::PointerMoved(q)],
+                _ => vec![],
+            }
+        } else if f == 3 {
             k.map(|k| vec![key(k, true), key(k, false)])
                 .unwrap_or_default()
         } else {
@@ -36,7 +53,7 @@ fn capture(app: &mut App, name: &str, size: Vec2, k: Option<Key>) {
                 tex.insert(id, img);
             }
         }
-        if f != 7 {
+        if f != 13 {
             continue;
         }
         let (width, height) = (size.x as usize, size.y as usize);
@@ -129,4 +146,38 @@ fn ui_screens() {
         vec2(1160., 780.),
         Some(Key::I),
     );
+}
+
+#[test]
+fn mirror_preview() {
+    for (name, size, dark) in [
+        ("mirror", vec2(1220., 820.), false),
+        ("mirror_mini", vec2(890., 560.), true),
+    ] {
+        let mut app = App::new(Some("examples/fourfold.knot".into()));
+        assert!(app.error.is_none());
+        app.ed.view.dark = dark;
+        app.ed.view.grid.dots = true;
+        app.ed.view.grid.snap = true;
+        capture(&mut app, name, size, Some(Key::M));
+    }
+}
+
+#[test]
+fn icon_menu_previews() {
+    for (name, x, y) in [
+        ("plugins", 439., 118.),
+        ("nodes", 281., 72.),
+        ("view_menu", 241., 98.),
+    ] {
+        let mut app = App::new(Some("examples/fourfold.knot".into()));
+        app.ed.select_all();
+        capture_input(
+            &mut app,
+            name,
+            vec2(890., 560.),
+            None,
+            Some((pos2(x, 28.), pos2(x + 50., y))),
+        );
+    }
 }

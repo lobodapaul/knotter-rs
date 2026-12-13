@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod outline;
 use crate::{
     format::{hex, write_file},
     model::*,
@@ -12,6 +13,7 @@ use tiny_skia::{Color as Ink, LineJoin, Paint, PathSegment as Seg, Pixmap, Strok
 pub struct Output {
     pub white: bool,
     pub graph: bool,
+    pub outlined: bool,
     pub aa: bool,
     pub scale: f32,
 }
@@ -20,21 +22,30 @@ impl Default for Output {
         Self {
             white: false,
             graph: false,
+            outlined: false,
             aa: true,
             scale: 2.,
         }
     }
 }
-fn layers(st: &Style, count: usize, mut draw: impl FnMut(usize, f32, Color)) {
+fn layers(st: &Style, count: usize) -> impl Iterator<Item = (usize, f32, Color)> + '_ {
     let mut width = st.thickness();
-    for &(w, c) in st.borders.iter().rev() {
-        for i in 0..count {
-            draw(i, width, c)
-        }
+    let borders = st.borders.iter().rev().flat_map(move |&(w, c)| {
+        let current = width;
         width -= w * 2.;
-    }
-    for i in 0..count {
-        draw(i, st.width, st.colors[i % st.colors.len()]);
+        (0..count).map(move |i| (i, current, c))
+    });
+    borders.chain((0..count).map(move |i| (i, st.width, st.colors[i % st.colors.len()])))
+}
+fn stroke(width: f32, join: Join) -> Stroke {
+    Stroke {
+        width,
+        line_join: match join {
+            Join::Round => LineJoin::Round,
+            Join::Bevel => LineJoin::Bevel,
+            Join::Miter => LineJoin::Miter,
+        },
+        ..Stroke::default()
     }
 }
 fn paint(c: Color, aa: bool) -> Paint<'static> {
@@ -45,12 +56,7 @@ fn paint(c: Color, aa: bool) -> Paint<'static> {
 }
 pub fn raster(w: &Weave, st: &Style, pix: &mut Pixmap, zoom: f32, offset: Point, aa: bool) {
     let xf = Transform::from_row(zoom, 0., 0., zoom, offset.x, offset.y);
-    let join = match st.join {
-        Join::Round => LineJoin::Round,
-        Join::Bevel => LineJoin::Bevel,
-        Join::Miter => LineJoin::Miter,
-    };
-    layers(st, w.paths.len(), |i, width, color| {
+    for (i, width, color) in layers(st, w.paths.len()) {
         let path = &w.paths[i];
         let r = path.bounds();
         let m = width * zoom * 2.;
@@ -59,15 +65,10 @@ pub fn raster(w: &Weave, st: &Style, pix: &mut Pixmap, zoom: f32, offset: Point,
             || r.left() * zoom + offset.x > pix.width() as f32 + m
             || r.top() * zoom + offset.y > pix.height() as f32 + m
         {
-            return;
+            continue;
         }
-        let stroke = Stroke {
-            width,
-            line_join: join,
-            ..Stroke::default()
-        };
-        pix.stroke_path(path, &paint(color, aa), &stroke, xf, None);
-    });
+        pix.stroke_path(path, &paint(color, aa), &stroke(width, st.join), xf, None);
+    }
 }
 fn frame(w: &Weave, g: &Graph, graph: bool) -> (Point, Point) {
     let pad = Point::splat(if g.style.join == Join::Miter {
@@ -132,9 +133,29 @@ pub fn png(w: &Weave, g: &Graph, o: Output) -> Res<Vec<u8>> {
     }
     pix.encode_png().map_err(|e| e.to_string())
 }
+fn svg_header(w: &Weave, g: &Graph, o: Output) -> String {
+    let (lo, size) = frame(w, g, o.graph);
+    format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"{} {} {} {}\">\n<title>Knotter RS</title>\n",size.x,size.y,lo.x,lo.y,size.x,size.y)
+}
+fn svg_data(path: &tiny_skia::Path) -> String {
+    let mut d = String::new();
+    for seg in path.segments() {
+        match seg {
+            Seg::MoveTo(p) => write!(d, "M{} {} ", p.x, p.y),
+            Seg::LineTo(p) => write!(d, "L{} {} ", p.x, p.y),
+            Seg::QuadTo(p, q) => write!(d, "Q{} {} {} {} ", p.x, p.y, q.x, q.y),
+            Seg::CubicTo(p, q, r) => {
+                write!(d, "C{} {} {} {} {} {} ", p.x, p.y, q.x, q.y, r.x, r.y)
+            }
+            Seg::Close => write!(d, "Z "),
+        }
+        .unwrap();
+    }
+    d
+}
 pub fn svg(w: &Weave, g: &Graph, o: Output) -> String {
     let (lo, size) = frame(w, g, o.graph);
-    let mut s=format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"{} {} {} {}\">\n<title>Knotter RS</title>\n",size.x,size.y,lo.x,lo.y,size.x,size.y);
+    let mut s = svg_header(w, g, o);
     if o.white {
         writeln!(
             s,
@@ -153,27 +174,8 @@ pub fn svg(w: &Weave, g: &Graph, o: Output) -> String {
         "<g fill=\"none\" stroke-linecap=\"butt\" stroke-linejoin=\"{join}\">"
     )
     .unwrap();
-    let paths = w
-        .paths
-        .iter()
-        .map(|path| {
-            let mut d = String::new();
-            for seg in path.segments() {
-                match seg {
-                    Seg::MoveTo(p) => write!(d, "M{} {} ", p.x, p.y),
-                    Seg::LineTo(p) => write!(d, "L{} {} ", p.x, p.y),
-                    Seg::QuadTo(p, q) => write!(d, "Q{} {} {} {} ", p.x, p.y, q.x, q.y),
-                    Seg::CubicTo(p, q, r) => {
-                        write!(d, "C{} {} {} {} {} {} ", p.x, p.y, q.x, q.y, r.x, r.y)
-                    }
-                    Seg::Close => write!(d, "Z "),
-                }
-                .unwrap();
-            }
-            d
-        })
-        .collect::<Vec<_>>();
-    layers(&g.style, w.paths.len(), |i, width, c| {
+    let paths = w.paths.iter().map(svg_data).collect::<Vec<_>>();
+    for (i, width, c) in layers(&g.style, w.paths.len()) {
         writeln!(
             s,
             "<path stroke=\"{}\" stroke-width=\"{}\" stroke-opacity=\"{:.5}\" d=\"{}\"/>",
@@ -183,7 +185,7 @@ pub fn svg(w: &Weave, g: &Graph, o: Output) -> String {
             paths[i]
         )
         .unwrap()
-    });
+    }
     s.push_str("</g>\n");
     if o.graph {
         s.push_str("<g stroke=\"#267ed9\" stroke-width=\"1.5\" fill=\"#267ed9\">\n");
@@ -212,8 +214,10 @@ pub fn export(file: &Path, g: &Graph, o: Output) -> Res<()> {
         .as_str()
     {
         "png" => write_file(file, &png(&w, g, o)?),
+        "eps" => write_file(file, outline::eps(&w, g, o)?.as_bytes()),
+        "svg" if o.outlined => write_file(file, outline::svg(&w, g, o)?.as_bytes()),
         "svg" => write_file(file, svg(&w, g, o).as_bytes()),
-        _ => Err("Choose an .svg or .png filename.".into()),
+        _ => Err("Choose an .svg, .eps or .png filename.".into()),
     }
 }
 pub fn render_view(

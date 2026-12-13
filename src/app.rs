@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+mod icons;
+mod menu;
+mod panels;
 use crate::{
     canvas::Canvas,
     editor::{Editor, Tool},
@@ -11,6 +14,7 @@ use crate::{
 };
 use eframe::egui::*;
 use egui_file_dialog::{DialogState, FileDialog};
+use panels::Desk;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -20,15 +24,18 @@ enum Job {
     Save,
     Png,
     Svg,
+    Eps,
 }
 enum Command {
     New,
+    Example,
     Open,
     Load(PathBuf),
     Close,
 }
 pub struct App {
     pub ed: Editor,
+    desk: Desk,
     canvas: Canvas,
     logo: Option<TextureHandle>,
     preferences: Option<(PathBuf, Preferences)>,
@@ -64,6 +71,7 @@ impl App {
             .map(Path::to_owned);
         Self {
             ed,
+            desk: Desk::default(),
             canvas: Canvas::default(),
             logo: None,
             preferences: None,
@@ -84,6 +92,7 @@ impl App {
         }
     }
     pub fn restore_preferences(&mut self, path: PathBuf) {
+        self.desk.restore(&path.with_file_name("tools.conf"));
         self.ed.view = Preferences::read(&path);
         self.preferences = Some((path, self.ed.view));
     }
@@ -109,7 +118,8 @@ impl App {
             .id()
     }
     fn modal(&self) -> bool {
-        self.job.is_some()
+        self.desk.effect.is_some()
+            || self.job.is_some()
             || self.pending.is_some()
             || self.export_open
             || self.help
@@ -163,6 +173,7 @@ impl App {
             let (label, ext) = match j {
                 Job::Png => ("PNG image", "png"),
                 Job::Svg => ("SVG drawing", "svg"),
+                Job::Eps => ("EPS drawing", "eps"),
                 _ => ("Knotter project", "knot"),
             };
             let stem = self
@@ -172,8 +183,13 @@ impl App {
                 .and_then(|f| f.file_stem())
                 .and_then(|s| s.to_str())
                 .unwrap_or("Untitled");
+            let suffix = if j == Job::Svg && self.output.outlined {
+                "-outlined"
+            } else {
+                ""
+            };
             dlg = dlg
-                .default_file_name(&format!("{stem}.{ext}"))
+                .default_file_name(&format!("{stem}{suffix}.{ext}"))
                 .add_save_extension(label, ext)
                 .default_save_extension(label);
             dlg.save_file();
@@ -195,6 +211,18 @@ impl App {
                 self.ed.load(Graph::default(), None);
                 self.canvas.trace = None;
             }
+            Command::Example => match format::parse(include_str!("../examples/fourfold.knot")) {
+                Ok(g) => {
+                    self.ed.load(g, None);
+                    self.ed.tool(Tool::Mirror);
+                    self.canvas.trace = None;
+                    self.notify(
+                        ctx,
+                        "Fourfold example · Choose Save As to keep your own copy.".into(),
+                    );
+                }
+                Err(msg) => self.error = Some(msg),
+            },
             Command::Open => self.pick(Job::Open),
             Command::Load(path) => {
                 if let Err(e) = self.process(ctx, Job::Open, path) {
@@ -217,7 +245,10 @@ impl App {
         match job {
             Job::Trace => {
                 self.canvas.trace = Some(crate::trace::Trace::open(ctx, &p, &self.ed)?);
-                self.notify(ctx, "Tracing image added. Adjust it under Canvas.".into());
+                self.notify(
+                    ctx,
+                    "Tracing image added. Adjust it in View → Dialogs → Background.".into(),
+                );
             }
             Job::Open => {
                 let g = format::load(&p)?;
@@ -239,8 +270,12 @@ impl App {
                     self.execute(ctx, cmd)
                 }
             }
-            Job::Png | Job::Svg => {
-                let ext = if job == Job::Png { "png" } else { "svg" };
+            Job::Png | Job::Svg | Job::Eps => {
+                let ext = match job {
+                    Job::Png => "png",
+                    Job::Svg => "svg",
+                    _ => "eps",
+                };
                 if !p.extension().is_some_and(|x| x.eq_ignore_ascii_case(ext)) {
                     return Err(format!("Use a .{ext} filename."));
                 }
@@ -285,6 +320,7 @@ impl App {
         let mods = ctx.input(|i| i.modifiers);
         if hit(Key::Escape) {
             self.canvas.cancel();
+            self.ed.mirror.picking = false;
             self.ed.deselect();
         }
         if hit(Key::F1) {
@@ -293,7 +329,25 @@ impl App {
         if ctx.input(|i| i.pointer.any_down()) {
             return;
         }
+        if mods.alt && mods.shift {
+            if hit(Key::E) {
+                self.ed.tool(Tool::Select);
+            }
+            if hit(Key::L) {
+                self.ed.tool(Tool::Draw);
+            }
+            return;
+        }
         if mods.command {
+            if hit(Key::W) {
+                self.command(ctx, Command::New);
+            }
+            if hit(Key::M) {
+                self.error = self.ed.merge_selected().err();
+            }
+            if hit(Key::L) {
+                self.ed.select_connected();
+            }
             if hit(Key::S) {
                 self.save(ctx, mods.shift)
             }
@@ -323,6 +377,8 @@ impl App {
             for (key, tool) in [
                 (Key::V, Tool::Select),
                 (Key::D, Tool::Draw),
+                (Key::M, Tool::Mirror),
+                (Key::T, Tool::Toggle),
                 (Key::C, Tool::Crossing),
                 (Key::H, Tool::Pan),
                 (Key::E, Tool::Erase),
@@ -334,8 +390,28 @@ impl App {
             if hit(Key::I) {
                 self.patterns_open = true
             }
-            if hit(Key::F) {
-                self.ed.fit = true
+            if hit(Key::F) && self.ed.selected.len() >= 2 {
+                self.error = self.ed.link_selected(true).err();
+            } else if hit(Key::F) || hit(Key::Home) {
+                self.ed.fit = true;
+            }
+            if hit(Key::F5) {
+                self.ed.changed();
+                self.notify(ctx, "Knot path refreshed.".into());
+            }
+            if hit(Key::Num0) {
+                self.ed.center = Point::ZERO;
+                self.ed.zoom = 1.;
+                self.ed.fit = false;
+            }
+            if hit(Key::Num1) {
+                self.ed.zoom = 1.;
+            }
+            if hit(Key::Plus) || hit(Key::Equals) {
+                self.ed.zoom = (self.ed.zoom * 1.25).min(32.);
+            }
+            if hit(Key::Minus) {
+                self.ed.zoom = (self.ed.zoom * 0.8).max(0.00001);
             }
             if hit(Key::G) {
                 self.ed.view.grid.visible = !self.ed.view.grid.visible
@@ -404,190 +480,27 @@ impl App {
             title
         )
     }
-    fn header(&mut self, ctx: &Context, enabled: bool) {
-        TopBottomPanel::top("header")
-            .exact_height(55.)
+    fn mirror_bar(&mut self, ctx: &Context, enabled: bool) {
+        if !(self.ed.overlay && self.ed.tool == Tool::Mirror) {
+            return;
+        }
+        let bar = TopBottomPanel::top("mirror_controls")
+            .exact_height(46.)
             .frame(
                 Frame::new()
-                    .inner_margin(Margin::symmetric(16, 9))
-                    .fill(if self.ed.view.dark {
-                        Color32::from_rgb(13, 21, 29)
-                    } else {
-                        DARK
-                    }),
-            )
-            .show(ctx, |ui| {
-                if !enabled {
-                    ui.disable()
-                }
-                ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.;
-                    ui.image((self.logo(ctx), vec2(36., 36.)));
-                    let (title, _) = ui.allocate_exact_size(vec2(112., 37.), Sense::hover());
-                    ui.painter().text(
-                        title.left_top() - vec2(0., 2.),
-                        Align2::LEFT_TOP,
-                        "Knotter RS",
-                        FontId::proportional(20.),
-                        Color32::WHITE,
-                    );
-                    ui.painter().text(
-                        title.left_bottom(),
-                        Align2::LEFT_BOTTOM,
-                        "by Paul Loboda",
-                        FontId::proportional(12.),
-                        Color32::from_rgb(161, 222, 206),
-                    );
-                    if ui.available_width() < 770. {
-                        ui.spacing_mut().button_padding.x = 6.;
-                        ui.spacing_mut().item_spacing.x = 4.;
-                    }
-                    let top = |ui: &mut Ui, label: &str, enabled: bool| {
-                        ui.add_enabled(
-                            enabled,
-                            Button::new(RichText::new(label).color(Color32::WHITE))
-                                .fill(Color32::from_rgb(48, 71, 80))
-                                .corner_radius(5),
-                        )
-                    };
-                    if top(ui, "New", true).on_hover_text("Ctrl+N").clicked() {
-                        self.command(ctx, Command::New)
-                    }
-                    if top(ui, "Open", true).on_hover_text("Ctrl+O").clicked() {
-                        self.command(ctx, Command::Open)
-                    }
-                    if top(ui, "Save", true).on_hover_text("Ctrl+S").clicked() {
-                        self.save(ctx, false)
-                    }
-                    if top(ui, "Save as…", true)
-                        .on_hover_text("Ctrl+Shift+S")
-                        .clicked()
-                    {
-                        self.save(ctx, true)
-                    }
-                    ui.add_space(8.);
-                    let (undo, redo) = self.ed.history();
-                    if top(ui, "Undo", undo).on_hover_text("Ctrl+Z").clicked() {
-                        self.ed.undo(false)
-                    }
-                    if top(ui, "Redo", redo).on_hover_text("Ctrl+Y").clicked() {
-                        self.ed.undo(true)
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if top(ui, "?", true)
-                            .on_hover_text("Help and shortcuts  ·  F1")
-                            .clicked()
-                        {
-                            self.help = true
-                        }
-                        if ui
-                            .add(
-                                Button::new(RichText::new("Export…").color(DARK).strong())
-                                    .fill(Color32::from_rgb(139, 225, 198))
-                                    .min_size(vec2(85., 31.)),
-                            )
-                            .on_hover_text("SVG or PNG  ·  Ctrl+E")
-                            .clicked()
-                        {
-                            self.export_open = true
-                        }
-                        if top(ui, "+  Pattern", true)
-                            .on_hover_text("Generate knotwork or lettering  ·  I")
-                            .clicked()
-                        {
-                            self.patterns_open = true
-                        }
-                        let next = if self.ed.view.dark {
-                            "Light mode"
-                        } else {
-                            "Dark mode"
-                        };
-                        if top(ui, next, true)
-                            .on_hover_text("Switch between dark and light themes")
-                            .clicked()
-                        {
-                            self.ed.view.dark = !self.ed.view.dark;
-                            ctx.request_repaint();
-                        }
-                    });
-                });
-            });
-        TopBottomPanel::top("tools")
-            .exact_height(48.)
-            .frame(
-                Frame::new()
-                    .fill(ctx.style().visuals.panel_fill)
-                    .inner_margin(Margin::symmetric(15, 8)),
-            )
-            .show(ctx, |ui| {
-                if !enabled {
-                    ui.disable()
-                }
-                ui.horizontal_centered(|ui| {
-                    for (t, title, hint) in Tool::TOOLS {
-                        let current = self.ed.overlay && self.ed.tool == t;
-                        if ui
-                            .add(
-                                Button::new(RichText::new(title).color(if current {
-                                    Color32::WHITE
-                                } else {
-                                    ui.visuals().text_color()
-                                }))
-                                .fill(if current {
-                                    ACCENT
-                                } else {
-                                    ui.visuals().widgets.inactive.weak_bg_fill
-                                }),
-                            )
-                            .on_hover_text(hint)
-                            .clicked()
-                        {
-                            self.ed.tool(t)
-                        }
-                    }
-                    ui.separator();
-                    if ui
-                        .selectable_label(!self.ed.overlay, "Preview")
-                        .on_hover_text("Hide or show graph  ·  P")
-                        .clicked()
-                    {
-                        self.preview()
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui
-                            .button("Fit")
-                            .on_hover_text("Fit to window  ·  F")
-                            .clicked()
-                        {
-                            self.ed.fit = true
-                        }
-                        if ui.small_button("+").clicked() {
-                            self.ed.zoom = (self.ed.zoom * 1.25).min(32.)
-                        }
-                        if ui
-                            .button(format!("{:.0}%", self.ed.zoom * 100.))
-                            .on_hover_text("Actual size")
-                            .clicked()
-                        {
-                            self.ed.zoom = 1.
-                        }
-                        if ui.small_button("−").clicked() {
-                            self.ed.zoom = (self.ed.zoom * 0.8).max(0.00001)
-                        }
-                        ui.add_space(6.);
-                        ui.checkbox(&mut self.ed.view.grid.snap, "Snap")
-                            .on_hover_text("Snap to grid  ·  S");
-                        ui.checkbox(&mut self.ed.view.grid.visible, "Grid")
-                            .on_hover_text("Show grid  ·  G");
-                        if self.ed.view.dark {
-                            ui.checkbox(&mut self.ed.view.light_canvas, "Light canvas")
-                                .on_hover_text(
-                                "Use light paper for dark designs. Export colors stay the same.",
-                            );
-                        }
-                    });
-                });
-            });
+                    .fill(ctx.style().visuals.faint_bg_color)
+                    .inner_margin(Margin::symmetric(15, 7)),
+            );
+        bar.show(ctx, |ui| {
+            if !enabled {
+                ui.disable();
+            }
+            let before = self.ed.mirror;
+            ui.horizontal_centered(|ui| mirror_controls(ui, &mut self.ed.mirror, self.ed.center));
+            if self.ed.mirror != before {
+                self.ed.deselect();
+            }
+        });
     }
     fn status(&mut self, ctx: &Context) {
         TopBottomPanel::bottom("status")
@@ -615,6 +528,9 @@ impl App {
                     ui.separator();
                     let msg = match &self.status {
                         Some((msg, end)) if ctx.input(|i| i.time) < *end => msg.clone(),
+                        _ if e.overlay && e.tool == Tool::Mirror && e.mirror.picking => {
+                            "Click the canvas to place the mirror center. Esc cancels.".into()
+                        }
                         _ if !e.overlay => {
                             "Click the canvas to edit the graph. Scroll to zoom.".into()
                         }
@@ -631,7 +547,15 @@ impl App {
     }
     fn dialogs(&mut self, ctx: &Context) {
         if let Some(job) = self.job {
+            // The file picker subtracts one item gap when sizing the filename
+            // editor, then adds two 4-point margins. Our normal 6-point gap
+            // otherwise widens the window by 2 points on every frame.
+            let style = ctx.style();
+            ctx.style_mut(|s| s.spacing.item_spacing.x = 10.);
+            self.file_dialog.config_mut().max_size =
+                Some((ctx.screen_rect().size() - vec2(96., 188.)).max(vec2(480., 220.)));
             self.file_dialog.update(ctx);
+            ctx.set_style(style);
             if let Some(p) = self.file_dialog.take_picked() {
                 self.job = None;
                 if let Err(e) = self.process(ctx, job, p) {
@@ -686,14 +610,31 @@ impl App {
                     .show(ctx, self.ed.g.nodes.is_empty(), &mut self.patterns_open)
             {
                 self.error = self.ed.insert(g, replace).err();
+                if self.error.is_none() && replace {
+                    self.ed.select_all();
+                }
             }
         } else if self.export_open {
             let resp = Modal::new("export".into()).show(ctx, |ui| {
-                ui.set_width(380.);
+                ui.set_width(436.);
                 ui.heading("Export artwork");
                 ui.add_space(5.);
                 ui.checkbox(&mut self.output.white, "White background");
                 ui.checkbox(&mut self.output.graph, "Include construction graph");
+                ui.separator();
+                section(ui, "VECTOR FORMATS");
+                ui.checkbox(&mut self.output.outlined, "SVG stroke to path");
+                let explanation = if self.output.outlined {
+                    "SVG turns strands, borders and graph lines into filled paths."
+                } else {
+                    "SVG keeps editable strokes. Enable stroke to path for outlines."
+                };
+                ui.colored_label(muted(ui), explanation);
+                ui.colored_label(
+                    muted(ui),
+                    "EPS uses filled paths and blends translucent colors with white.",
+                );
+                ui.separator();
                 section(ui, "PNG OPTIONS");
                 ui.checkbox(&mut self.output.aa, "Antialias edges");
                 ui.add(
@@ -711,7 +652,6 @@ impl App {
                         "Reduce scale to export PNG"
                     }
                 ));
-                ui.weak("SVG preserves editable curves at any scale.");
                 ui.separator();
                 ui.horizontal(|ui| {
                     if ui.button("Cancel").clicked() {
@@ -721,6 +661,10 @@ impl App {
                         if primary(ui, "Save SVG").clicked() {
                             self.export_open = false;
                             self.pick(Job::Svg)
+                        }
+                        if ui.button("Save EPS").clicked() {
+                            self.export_open = false;
+                            self.pick(Job::Eps)
                         }
                         if ui.add_enabled(ok, Button::new("Save PNG")).clicked() {
                             self.export_open = false;
@@ -753,13 +697,18 @@ impl App {
                             .show(ui, |ui| {
                                 for (keys, what) in [
                                     ("D", "Draw a chain. Right-click or Esc to finish."),
+                                    ("M", "Mirror or rotate a chain around a center."),
+                                    ("T", "Toggle edges by clicking or dragging."),
+                                    ("F / Ctrl+M", "Connect or merge selected nodes."),
+                                    ("Ctrl+L", "Select connected nodes."),
+                                    ("F5", "Rebuild the knot path."),
                                     ("V", "Select, drag a box or Shift-click more nodes."),
                                     ("Double-click", "Split an edge in Select mode."),
                                     ("Drag onto node", "Merge two nodes in Select mode."),
                                     ("C", "Cycle regular, inverted, wall and hole."),
                                     ("E / Delete", "Erase an item or delete the selection."),
                                     ("H / Space + drag", "Pan. Use the wheel to zoom."),
-                                    ("P / F / G / S", "Preview, fit, toggle grid or snap."),
+                                    ("P / Home / G / S", "Preview, fit, toggle grid or snap."),
                                     ("I / Ctrl+E", "Insert a pattern or export artwork."),
                                     ("Ctrl+A / Ctrl+D", "Select all or duplicate selection."),
                                     ("Ctrl+C, X, V", "Copy, cut and paste inside Knotter RS."),
@@ -784,6 +733,36 @@ impl App {
             }
         }
     }
+    fn trace_controls(&mut self, ui: &mut Ui) {
+        if ui
+            .button("Add tracing image…")
+            .on_hover_text("PNG or JPEG. Use as a temporary drawing guide.")
+            .clicked()
+        {
+            self.pick(Job::Trace)
+        }
+        if let Some(t) = self.canvas.trace.as_mut() {
+            ui.weak("For tracing only. Excluded from saves and exports.");
+            slider(ui, "Opacity", &mut t.opacity, 0.0..=1.);
+            t.opacity = t.opacity.clamp(0., 1.);
+            ui.horizontal(|ui| {
+                ui.label("Width");
+                ui.add(DragValue::new(&mut t.width).range(1.0..=1e6));
+                if ui.button("Center").clicked() {
+                    t.center = self.ed.center;
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label("X");
+                ui.add(DragValue::new(&mut t.center.x).range(-1e7..=1e7));
+                ui.label("Y");
+                ui.add(DragValue::new(&mut t.center.y).range(-1e7..=1e7));
+            });
+            if ui.button("Remove image").clicked() {
+                self.canvas.trace = None;
+            }
+        }
+    }
     pub fn frame(&mut self, ctx: &Context) {
         let theme = Theme::from_dark_mode(self.ed.view.dark);
         if ctx.theme() != theme {
@@ -800,61 +779,39 @@ impl App {
         }
         let enabled = !self.modal();
         self.header(ctx, enabled);
+        self.mirror_bar(ctx, enabled);
         self.status(ctx);
-        SidePanel::right("inspector")
-            .exact_width(288.)
-            .resizable(false)
-            .frame(
-                Frame::new()
-                    .inner_margin(Margin::symmetric(14, 14))
-                    .fill(ctx.style().visuals.panel_fill),
-            )
-            .show(ctx, |ui| {
-                if !enabled {
-                    ui.disable()
-                }
-                grid_controls(ui, &mut self.ed);
-                ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        inspector(ui, &mut self.ed);
-                        if ui
-                            .button("Add tracing image…")
-                            .on_hover_text("PNG or JPEG. Use as a temporary drawing guide.")
-                            .clicked()
-                        {
-                            self.pick(Job::Trace)
-                        }
-                        if let Some(t) = self.canvas.trace.as_mut() {
-                            ui.weak("For tracing only. Excluded from saves and exports.");
-                            slider(ui, "Opacity", &mut t.opacity, 0.0..=1.);
-                            t.opacity = t.opacity.clamp(0., 1.);
-                            ui.horizontal(|ui| {
-                                ui.label("Width");
-                                ui.add(DragValue::new(&mut t.width).range(1.0..=1e6));
-                                if ui.button("Center").clicked() {
-                                    t.center = self.ed.center;
-                                }
-                            });
-                            ui.horizontal(|ui| {
-                                ui.label("X");
-                                ui.add(DragValue::new(&mut t.center.x).range(-1e7..=1e7));
-                                ui.label("Y");
-                                ui.add(DragValue::new(&mut t.center.y).range(-1e7..=1e7));
-                            });
-                            if ui.button("Remove image").clicked() {
-                                self.canvas.trace = None;
-                            }
-                        }
-                        ui.add_space(12.);
-                    });
-            });
+        self.left_bar(ctx, enabled);
+        if self.desk.bars[3] {
+            SidePanel::right("inspector")
+                .exact_width(288.)
+                .resizable(false)
+                .frame(
+                    Frame::new()
+                        .inner_margin(Margin::symmetric(14, 14))
+                        .fill(ctx.style().visuals.panel_fill),
+                )
+                .show(ctx, |ui| {
+                    if !enabled {
+                        ui.disable()
+                    }
+                    grid_controls(ui, &mut self.ed);
+                    ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            inspector(ui, &mut self.ed);
+                            self.trace_controls(ui);
+                            ui.add_space(12.);
+                        });
+                });
+        }
         CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
             let enabled = enabled && !self.modal();
             if let Some(msg) = self.canvas.show(ui, &mut self.ed, enabled) {
                 self.error = Some(msg)
             }
         });
+        self.panels(ctx);
         self.dialogs(ctx);
         if !ctx.input(|i| i.pointer.any_down()) {
             self.ed.finish_gesture();
@@ -870,5 +827,109 @@ impl App {
 impl eframe::App for App {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.frame(ctx)
+    }
+}
+
+#[cfg(test)]
+mod dialog_tests {
+    use super::*;
+    #[test]
+    fn export_preview() {
+        let mut app = App::new(None);
+        app.export_open = true;
+        app.output.outlined = true;
+        crate::ui_preview::capture(&mut app, "export", vec2(890., 560.), None);
+        let mut app = App::new(None);
+        app.directory = Some(std::env::current_dir().unwrap().join("examples"));
+        app.pick(Job::Save);
+        crate::ui_preview::capture(&mut app, "picker", vec2(890., 560.), None);
+    }
+    #[test]
+    fn save_dialog_submits_real_files() {
+        let dir = std::env::temp_dir().join(format!("knotter-rs-dialog-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (job, name) in [
+            (Job::Save, "Untitled.knot"),
+            (Job::Svg, "Untitled-outlined.svg"),
+            (Job::Eps, "Untitled.eps"),
+        ] {
+            let ctx = Context::default();
+            crate::inspector::setup(&ctx);
+            let mut app = App::new(None);
+            app.output.outlined = true;
+            app.directory = Some(dir.clone());
+            app.pick(job);
+            let size = vec2(890., 560.);
+            for _ in 0..8 {
+                crate::tests::frame(&ctx, &mut app, vec![], size);
+            }
+            let events = vec![
+                crate::tests::key(Key::Enter, true),
+                crate::tests::key(Key::Enter, false),
+            ];
+            crate::tests::frame(&ctx, &mut app, events, size);
+            crate::tests::frame(&ctx, &mut app, vec![], size);
+            assert!(app.error.is_none(), "{:?}", app.error);
+            assert!(app.job.is_none(), "Still open after submitting {name}");
+            let path = dir.join(name);
+            assert!(path.exists(), "Missing {name}");
+            if job == Job::Save {
+                assert_eq!(crate::format::load(&path).unwrap(), app.ed.g);
+            }
+            if job == Job::Svg {
+                assert!(!std::fs::read_to_string(&path).unwrap().contains("stroke="));
+            }
+            if job == Job::Eps {
+                assert!(std::fs::read_to_string(&path)
+                    .unwrap()
+                    .starts_with("%!PS-Adobe-3.0 EPSF-3.0"));
+            }
+            std::fs::remove_file(path).unwrap();
+        }
+        std::fs::remove_dir(dir).unwrap();
+    }
+    #[test]
+    fn file_picker_stays_within_window() {
+        for job in [
+            Job::Save,
+            Job::Svg,
+            Job::Png,
+            Job::Eps,
+            Job::Open,
+            Job::Trace,
+        ] {
+            for (size, scale) in [
+                (vec2(1250., 820.), 1.),
+                (vec2(890., 560.), 1.25),
+                (vec2(1000., 680.), 1.5),
+            ] {
+                let ctx = Context::default();
+                crate::inspector::setup(&ctx);
+                ctx.set_pixels_per_point(scale);
+                let mut app = App::new(None);
+                app.directory = Some(std::env::current_dir().unwrap().join("examples"));
+                app.pick(job);
+                let id = app.file_dialog.get_window_id();
+                let mut initial = None;
+                for i in 0..65 {
+                    crate::tests::frame(&ctx, &mut app, vec![], size);
+                    let rect = ctx.memory(|m| m.area_rect(id)).unwrap();
+                    if i > 5 {
+                        let first = *initial.get_or_insert(rect.size());
+                        assert!(
+                            (rect.size() - first).abs().max_elem() < 1.1,
+                            "{rect:?} vs {first:?}"
+                        );
+                        assert!(
+                            Rect::from_min_size(Pos2::ZERO, size)
+                                .expand(1.)
+                                .contains_rect(rect),
+                            "{rect:?} at {size:?}"
+                        );
+                    }
+                    assert_eq!(ctx.style().spacing.item_spacing.x, 6.);
+                }
+            }
+        }
     }
 }

@@ -113,7 +113,7 @@ fn swatch(ui: &mut Ui, c: &mut Color) {
     ui.color_edit_button_srgba_unmultiplied(c);
     ui.spacing_mut().interact_size = size;
 }
-fn selection(ui: &mut Ui, ed: &mut Editor) {
+pub fn selection(ui: &mut Ui, ed: &mut Editor) {
     if let Some(i) = ed.edge {
         section(ui, "SELECTED EDGE");
         let mut e = ed.g.edges[i];
@@ -172,33 +172,87 @@ fn selection(ui: &mut Ui, ed: &mut Editor) {
                 ed.changed()
             }
         }
-        choice(ui, "Cusp", &mut c.shape, Shape::ALL, Shape::label);
-        slider(ui, "Angle", &mut c.angle, 0.0..=360.);
-        slider(ui, "Handle", &mut c.curve, 0.0..=70.);
-        slider(ui, "Distance", &mut c.distance, -20.0..=70.);
+        let defaults = ed.g.style.cusp;
+        let current = ed.g.nodes[first].style;
+        let mut overrides = current;
+        let shared = |test: fn(crate::model::NodeStyle) -> bool| {
+            ed.selected.iter().all(|&i| test(ed.g.nodes[i].style))
+        };
+        let mut shape = shared(|n| n.shape.is_some());
+        let was = shape;
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut shape, "")
+                .on_hover_text("Override the default cusp shape");
+            ui.add_enabled_ui(shape, |ui| {
+                choice(ui, "Shape", &mut c.shape, Shape::ALL, Shape::label)
+            });
+        });
+        let change_shape = was != shape || old.shape != c.shape;
+        overrides.shape = shape.then_some(c.shape);
+        let mut edit = |name: &str,
+                        checked: bool,
+                        value: &mut f32,
+                        range: std::ops::RangeInclusive<f32>,
+                        default: f32| {
+            let mut on = checked;
+            let before = *value;
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut on, "")
+                    .on_hover_text(format!("Override {name} for every selected node"));
+                if !on {
+                    *value = default;
+                }
+                ui.add_enabled_ui(on, |ui| slider(ui, name, value, range));
+            });
+            (
+                on != checked || (on && *value != before),
+                on.then_some(*value),
+            )
+        };
+        let (ch_curve, curve) = edit(
+            "Curve",
+            shared(|n| n.curve.is_some()),
+            &mut c.curve,
+            0.0..=70.,
+            defaults.curve,
+        );
+        let (ch_angle, angle) = edit(
+            "Angle",
+            shared(|n| n.angle.is_some()),
+            &mut c.angle,
+            0.0..=360.,
+            defaults.angle,
+        );
+        let (ch_distance, distance) = edit(
+            "Distance",
+            shared(|n| n.distance.is_some()),
+            &mut c.distance,
+            -20.0..=70.,
+            defaults.distance,
+        );
         let clear = ui.button("Inherit knot style").clicked();
-        if c != old || clear {
-            ed.begin();
+        if clear || change_shape || ch_angle || ch_curve || ch_distance {
+            ed.begin_named("Node style");
             for &i in &ed.selected {
                 let s = &mut ed.g.nodes[i].style;
                 if clear {
-                    *s = Default::default()
-                } else {
-                    if c.shape != old.shape {
-                        s.shape = Some(c.shape)
-                    }
-                    if c.angle != old.angle {
-                        s.angle = Some(c.angle.clamp(0., 360.))
-                    }
-                    if c.curve != old.curve {
-                        s.curve = Some(c.curve.clamp(0., 10000.))
-                    }
-                    if c.distance != old.distance {
-                        s.distance = Some(c.distance.clamp(-10000., 10000.))
-                    }
+                    *s = Default::default();
+                    continue;
+                }
+                if change_shape {
+                    s.shape = overrides.shape;
+                }
+                if ch_curve {
+                    s.curve = curve.map(|v| v.clamp(0., 10000.));
+                }
+                if ch_angle {
+                    s.angle = angle.map(|v| v.clamp(0., 360.));
+                }
+                if ch_distance {
+                    s.distance = distance.map(|v| v.clamp(-10000., 10000.));
                 }
             }
-            ed.changed()
+            ed.changed();
         }
         ui.horizontal_wrapped(|ui| {
             for (label, rotation, s) in [
@@ -219,132 +273,175 @@ fn selection(ui: &mut Ui, ed: &mut Editor) {
         ui.separator();
     }
 }
+#[derive(Copy, Clone, PartialEq)]
+pub enum StylePart {
+    All,
+    Appearance,
+    Border,
+    Default,
+}
 pub fn inspector(ui: &mut Ui, ed: &mut Editor) {
+    style_panel(ui, ed, StylePart::All)
+}
+pub fn style_panel(ui: &mut Ui, ed: &mut Editor, part: StylePart) {
     let mut st = ed.g.style.clone();
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Knot style").size(20.).strong());
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui
-                .small_button("Reset")
-                .on_hover_text("Restore the default knot style")
-                .clicked()
-            {
-                st = Default::default()
-            }
-        });
-    });
-    ui.separator();
-    if ed.overlay {
-        selection(ui, ed)
-    }
-    if ed.tool == crate::editor::Tool::Draw && ed.overlay {
-        choice(ui, "New edge", &mut ed.new_kind, Kind::ALL, Kind::label);
-        ui.separator();
-    }
-    section(ui, "STRANDS");
-    slider(ui, "Width", &mut st.width, 1.0..=42.);
-    choice(ui, "Join", &mut st.join, Join::ALL, Join::label);
-    ui.horizontal_wrapped(|ui| {
-        for (i, c) in st.colors.iter_mut().enumerate() {
-            ui.push_id(("color", i), |ui| swatch(ui, c));
-        }
-        if ui
-            .add_enabled(st.colors.len() < 256, Button::new("+"))
-            .on_hover_text("Add a strand color")
-            .clicked()
-        {
-            st.colors
-                .push([INK, TEAL, GOLD, [172, 66, 53, 255]][st.colors.len() % 4]);
-        }
-        if ui
-            .add_enabled(st.colors.len() > 1, Button::new("−"))
-            .on_hover_text("Remove last color")
-            .clicked()
-        {
-            st.colors.pop();
-        }
-    });
-    ui.colored_label(
-        muted(ui),
-        format!(
-            "{} loop{}  ·  Colors repeat in order",
-            ed.w.paths.len(),
-            if ed.w.paths.len() == 1 { "" } else { "s" }
-        ),
-    );
-    ui.horizontal(|ui| {
-        for (label, cols) in [
-            ("Celtic", vec![TEAL, GOLD]),
-            ("Ocean", vec![[42, 83, 151, 255], [84, 163, 195, 255], INK]),
-            ("Clay", vec![[180, 77, 45, 255], [234, 168, 73, 255]]),
-            ("Ink", vec![BLACK]),
-        ] {
-            if ui.small_button(label).clicked() {
-                st.colors = cols;
-            }
-        }
-    });
-    ui.separator();
-    ui.horizontal(|ui| {
-        section(ui, "BORDERS");
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui
-                .add_enabled(st.borders.len() < 32, Button::new("+ Add").small())
-                .clicked()
-            {
-                st.borders.push((
-                    2.,
-                    if st.borders.len().is_multiple_of(2) {
-                        INK
-                    } else {
-                        [230, 185, 106, 255]
-                    },
-                ))
-            }
-        });
-    });
-    let mut remove = None;
-    for (i, (width, c)) in st.borders.iter_mut().enumerate() {
-        ui.push_id(("border", i), |ui| {
-            ui.horizontal(|ui| {
-                swatch(ui, c);
-                ui.spacing_mut().slider_width = (ui.available_width() - 90.).max(62.);
-                ui.add(
-                    Slider::new(width, 0.0..=12.)
-                        .max_decimals(2)
-                        .clamping(SliderClamping::Never),
-                );
-                *width = width.clamp(0., 10000.);
+    if part == StylePart::All {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Knot style").size(20.).strong());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
-                    .small_button("×")
-                    .on_hover_text("Remove border")
+                    .small_button("Reset")
+                    .on_hover_text("Restore the default knot style")
                     .clicked()
                 {
-                    remove = Some(i)
+                    st = Default::default()
                 }
-            })
+            });
         });
+        ui.separator();
+        if ed.overlay {
+            selection(ui, ed)
+        }
+        if matches!(
+            ed.tool,
+            crate::editor::Tool::Draw | crate::editor::Tool::Mirror
+        ) && ed.overlay
+        {
+            choice(ui, "New edge", &mut ed.new_kind, Kind::ALL, Kind::label);
+            ui.separator();
+        }
     }
-    if let Some(i) = remove {
-        st.borders.remove(i);
-    }
-    ui.separator();
-    section(ui, "CROSSINGS");
-    slider(ui, "Gap", &mut st.cross.gap, 0.0..=60.);
-    slider(ui, "Position", &mut st.cross.slide, 0.0..=1.);
-    slider(ui, "Handle", &mut st.cross.curve, 0.0..=70.);
-    if st.cross.gap < st.thickness() {
+    if matches!(part, StylePart::All | StylePart::Appearance) {
+        section(ui, "STRANDS");
+        slider(ui, "Width", &mut st.width, 1.0..=42.);
+        choice(ui, "Join", &mut st.join, Join::ALL, Join::label);
+        ui.horizontal_wrapped(|ui| {
+            for (i, c) in st.colors.iter_mut().enumerate() {
+                ui.push_id(("color", i), |ui| swatch(ui, c));
+            }
+            if ui
+                .add_enabled(st.colors.len() < 256, Button::new("+"))
+                .on_hover_text("Add a strand color")
+                .clicked()
+            {
+                st.colors
+                    .push([INK, TEAL, GOLD, [172, 66, 53, 255]][st.colors.len() % 4]);
+            }
+            if ui
+                .add_enabled(st.colors.len() > 1, Button::new("−"))
+                .on_hover_text("Remove last color")
+                .clicked()
+            {
+                st.colors.pop();
+            }
+        });
         ui.colored_label(
-            ui.visuals().warn_fg_color,
-            "Increase the gap to separate strands.",
+            muted(ui),
+            format!(
+                "{} loop{}  ·  Colors repeat in order",
+                ed.w.paths.len(),
+                if ed.w.paths.len() == 1 { "" } else { "s" }
+            ),
         );
+        ui.horizontal(|ui| {
+            for (label, cols) in [
+                ("Celtic", vec![TEAL, GOLD]),
+                ("Ocean", vec![[42, 83, 151, 255], [84, 163, 195, 255], INK]),
+                ("Clay", vec![[180, 77, 45, 255], [234, 168, 73, 255]]),
+                ("Ink", vec![BLACK]),
+            ] {
+                if ui.small_button(label).clicked() {
+                    st.colors = cols;
+                }
+            }
+        });
+        if st.colors.len() > 1 {
+            ui.collapsing("Reorder colors", |ui| {
+                for i in 0..st.colors.len() {
+                    ui.push_id(i, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(format!("Color {}", i + 1));
+                            swatch(ui, &mut st.colors[i]);
+                            if ui.add_enabled(i > 0, Button::new("↑")).clicked() {
+                                st.colors.swap(i, i - 1);
+                            }
+                            if ui
+                                .add_enabled(i + 1 < st.colors.len(), Button::new("↓"))
+                                .clicked()
+                            {
+                                st.colors.swap(i, i + 1);
+                            }
+                        });
+                    });
+                }
+            });
+        }
+        ui.separator();
     }
-    ui.separator();
-    section(ui, "CUSPS");
-    choice(ui, "Shape", &mut st.cusp.shape, Shape::ALL, Shape::label);
-    slider(ui, "Angle", &mut st.cusp.angle, 0.0..=360.);
-    slider(ui, "Distance", &mut st.cusp.distance, -20.0..=80.);
-    slider(ui, "Handle", &mut st.cusp.curve, 0.0..=70.);
+    if matches!(part, StylePart::All | StylePart::Border) {
+        ui.horizontal(|ui| {
+            section(ui, "BORDERS");
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .add_enabled(st.borders.len() < 32, Button::new("+ Add").small())
+                    .clicked()
+                {
+                    st.borders.push((
+                        2.,
+                        if st.borders.len().is_multiple_of(2) {
+                            INK
+                        } else {
+                            [230, 185, 106, 255]
+                        },
+                    ))
+                }
+            });
+        });
+        let mut remove = None;
+        for (i, (width, c)) in st.borders.iter_mut().enumerate() {
+            ui.push_id(("border", i), |ui| {
+                ui.horizontal(|ui| {
+                    swatch(ui, c);
+                    ui.spacing_mut().slider_width = (ui.available_width() - 90.).max(62.);
+                    ui.add(
+                        Slider::new(width, 0.0..=12.)
+                            .max_decimals(2)
+                            .clamping(SliderClamping::Never),
+                    );
+                    *width = width.clamp(0., 10000.);
+                    if ui
+                        .small_button("×")
+                        .on_hover_text("Remove border")
+                        .clicked()
+                    {
+                        remove = Some(i)
+                    }
+                })
+            });
+        }
+        if let Some(i) = remove {
+            st.borders.remove(i);
+        }
+        ui.separator();
+    }
+    if matches!(part, StylePart::All | StylePart::Default) {
+        section(ui, "CROSSINGS");
+        slider(ui, "Gap", &mut st.cross.gap, 0.0..=60.);
+        slider(ui, "Position", &mut st.cross.slide, 0.0..=1.);
+        slider(ui, "Handle", &mut st.cross.curve, 0.0..=70.);
+        if st.cross.gap < st.thickness() {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                "Increase the gap to separate strands.",
+            );
+        }
+        ui.separator();
+        section(ui, "CUSPS");
+        choice(ui, "Shape", &mut st.cusp.shape, Shape::ALL, Shape::label);
+        slider(ui, "Angle", &mut st.cusp.angle, 0.0..=360.);
+        slider(ui, "Distance", &mut st.cusp.distance, -20.0..=80.);
+        slider(ui, "Handle", &mut st.cusp.curve, 0.0..=70.);
+    }
     st.width = st.width.clamp(0.01, 10000.);
     st.cusp.angle = st.cusp.angle.clamp(0., 360.);
     st.cusp.distance = st.cusp.distance.clamp(-10000., 10000.);
@@ -353,12 +450,14 @@ pub fn inspector(ui: &mut Ui, ed: &mut Editor) {
     st.cross.slide = st.cross.slide.clamp(0., 1.);
     st.cross.curve = st.cross.curve.clamp(0., 10000.);
     if st != ed.g.style {
-        ed.begin();
+        ed.begin_named("Knot style");
         ed.g.style = st;
         ed.changed();
     }
     ui.separator();
-    section(ui, "TRACING IMAGE");
+    if part == StylePart::All {
+        section(ui, "TRACING IMAGE");
+    }
 }
 
 pub fn grid_controls(ui: &mut Ui, ed: &mut Editor) {
@@ -423,4 +522,52 @@ pub fn grid_controls(ui: &mut Ui, ed: &mut Editor) {
         );
     }
     ui.separator();
+}
+
+pub fn mirror_controls(ui: &mut Ui, m: &mut crate::mirror::Mirror, view_center: Point) {
+    ui.selectable_value(&mut m.reflect, true, "Reflect")
+        .on_hover_text("Repeat both halves of each arm across mirror axes.");
+    ui.selectable_value(&mut m.reflect, false, "Rotate")
+        .on_hover_text("Repeat the original around the center without reflection.");
+    ui.separator();
+    ui.label(if m.reflect { "Mirrors" } else { "Copies" });
+    let min = if m.reflect { 1 } else { 2 };
+    m.count = m.count.max(min);
+    if ui.small_button("−").clicked() {
+        m.count = (m.count - 1).max(min);
+    }
+    ui.add(DragValue::new(&mut m.count).range(min..=crate::mirror::Mirror::MAX));
+    if ui.small_button("+").clicked() {
+        m.count = (m.count + 1).min(crate::mirror::Mirror::MAX);
+    }
+    if m.reflect {
+        ui.label("Angle");
+        ui.add(DragValue::new(&mut m.angle).range(-90..=90).suffix("°"));
+    }
+    ui.separator();
+    ui.checkbox(&mut m.join, "Join starts").on_hover_text(
+        "Connect the first set of points around the center. Points on a mirror always meet.",
+    );
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        if ui
+            .button("View center")
+            .on_hover_text("Place the pivot at the center of the visible canvas")
+            .clicked()
+        {
+            m.center = view_center;
+            m.picking = false;
+        }
+        let text = if m.picking {
+            "Click canvas…"
+        } else {
+            "Set center"
+        };
+        if ui
+            .selectable_label(m.picking, text)
+            .on_hover_text("Choose a new center with the next click. Esc cancels.")
+            .clicked()
+        {
+            m.picking = !m.picking;
+        }
+    });
 }

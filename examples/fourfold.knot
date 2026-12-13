@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<knot version="4" generator="Knotter RS 0.3.0">
+  <style>
+    <colors>
+      <color alpha="255">#d12042</color>
+    </colors>
+    <borders>
+    </borders>
+    <cusp><shape>pointed</shape><angle>225</angle><distance>25</distance><curve>18</curve></cusp>
+    <crossing><gap>16</gap><slide>0.5</slide><curve>15</curve></crossing>
+    <stroke><width>10</width><style>SolidPattern</style><join>RoundJoin</join></stroke>
+  </style>
+  <graph>
+    <nodes>
+      <node id="node_0" x="0" y="-128"/>
+      <node id="node_1" x="128" y="0"/>
+      <node id="node_2" x="0" y="128"/>
+      <node id="node_3" x="-128" y="0"/>
+      <node id="node_4" x="64" y="-128"/>
+      <node id="node_5" x="-64" y="-128"/>
+      <node id="node_6" x="128" y="64"/>
+      <node id="node_7" x="128" y="-64"/>
+      <node id="node_8" x="-64" y="128"/>
+      <node id="node_9" x="64" y="128"/>
+      <node id="node_10" x="-128" y="-64"/>
+      <node id="node_11" x="-128" y="64"/>
+      <node id="node_12" x="64" y="-64"/>
+      <node id="node_13" x="-64" y="-64"/>
+      <node id="node_14" x="64" y="64"/>
+      <node id="node_15" x="-64" y="64"/>
+      <node id="node_16" x="0" y="-64"/>
+      <node id="node_17" x="64" y="0"/>
+      <node id="node_18" x="0" y="64"/>
+      <node id="node_19" x="-64" y="0"/>
+    </nodes>
+    <edges>
+      <edge type="regular" v1="node_0" v2="node_1"/>
+      <edge type="regular" v1="node_1" v2="node_2"/>
+      <edge type="regular" v1="node_2" v2="node_3"/>
+      <edge type="regular" v1="node_3" v2="node_0"/>
+      <edge type="regular" v1="node_0" v2="node_4"/>
+      <edge type="inverted" v1="node_0" v2="node_5"/>
+      <edge type="regular" v1="node_1" v2="node_6"/>
+      <edge type="inverted" v1="node_1" v2="node_7"/>
+      <edge type="regular" v1="node_2" v2="node_8"/>
+      <edge type="inverted" v1="node_2" v2="node_9"/>
+      <edge type="regular" v1="node_3" v2="node_10"/>
+      <edge type="inverted" v1="node_3" v2="node_11"/>
+      <edge type="regular" v1="node_4" v2="node_12"/>
+      <edge type="inverted" v1="node_5" v2="node_13"/>
+      <edge type="regular" v1="node_6" v2="node_14"/>
+      <edge type="inverted" v1="node_7" v2="node_12"/>
+      <edge type="regular" v1="node_8" v2="node_15"/>
+      <edge type="inverted" v1="node_9" v2="node_14"/>
+      <edge type="regular" v1="node_10" v2="node_13"/>
+      <edge type="inverted" v1="node_11" v2="node_15"/>
+      <edge type="regular" v1="node_12" v2="node_16"/>
+      <edge type="inverted" v1="node_13" v2="node_16"/>
+      <edge type="regular" v1="node_14" v2="node_17"/>
+      <edge type="inverted" v1="node_12" v2="node_17"/>
+      <edge type="regular" v1="node_15" v2="node_18"/>
+      <edge type="inverted" v1="node_14" v2="node_18"/>
+      <edge type="regular" v1="node_13" v2="node_19"/>
+      <edge type="inverted" v1="node_15" v2="node_19"/>
+      <edge type="regular" v1="node_16" v2="node_0"/>
+      <edge type="regular" v1="node_17" v2="node_1"/>
+      <edge type="regular" v1="node_18" v2="node_2"/>
+      <edge type="regular" v1="node_19" v2="node_3"/>
+    </edges>
+  </graph>
+</knot>

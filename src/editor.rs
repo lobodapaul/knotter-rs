@@ -10,12 +10,14 @@ use std::{
 pub enum Tool {
     Select,
     Draw,
+    Toggle,
+    Mirror,
     Crossing,
     Erase,
     Pan,
 }
 impl Tool {
-    pub const TOOLS: [(Self, &'static str, &'static str); 5] = [
+    pub const TOOLS: [(Self, &'static str, &'static str); 7] = [
         (
             Self::Select,
             "Select",
@@ -23,8 +25,18 @@ impl Tool {
         ),
         (
             Self::Draw,
-            "Draw",
+            "Edge Chain",
             "D   Click to add nodes and connect them. Right-click or Esc ends the line.",
+        ),
+        (
+            Self::Toggle,
+            "Toggle Edges",
+            "T   Drag between two nodes, click a link, or click a gap to toggle an edge.",
+        ),
+        (
+            Self::Mirror,
+            "Mirror",
+            "M   Draw mirrored strands. Right-click or Esc ends the chain.",
         ),
         (
             Self::Crossing,
@@ -54,8 +66,10 @@ pub struct Editor {
     pub zoom: f32,
     pub center: Point,
     pub new_kind: Kind,
-    past: VecDeque<Graph>,
-    future: Vec<Graph>,
+    pub mirror: crate::mirror::Mirror,
+    past: VecDeque<(Graph, &'static str)>,
+    future: Vec<(Graph, &'static str)>,
+    pub rotate_handles: bool,
     saved: Graph,
     pub dirty: bool,
     clipboard: Option<Graph>,
@@ -68,6 +82,7 @@ impl Editor {
             w: Weave::build(&g),
             revision: 1,
             saved: g.clone(),
+            mirror: crate::mirror::Mirror::new(g.center()),
             g,
             file,
             selected: HashSet::new(),
@@ -81,6 +96,7 @@ impl Editor {
             center: Point::ZERO,
             new_kind: Kind::Regular,
             past: VecDeque::new(),
+            rotate_handles: false,
             future: vec![],
             dirty: false,
             clipboard: None,
@@ -107,6 +123,7 @@ impl Editor {
         self.anchor = None
     }
     pub fn tool(&mut self, t: Tool) {
+        self.mirror.picking = false;
         self.tool = t;
         self.anchor = None;
         self.overlay = true;
@@ -115,21 +132,43 @@ impl Editor {
         (!self.past.is_empty(), !self.future.is_empty())
     }
     // One snapshot per gesture. Bound memory for high node counts.
+    pub fn history_entries(&self) -> (usize, Vec<&'static str>) {
+        (
+            self.past.len(),
+            self.past
+                .iter()
+                .chain(self.future.iter().rev())
+                .map(|(_, name)| *name)
+                .collect(),
+        )
+    }
+    pub fn go_to(&mut self, step: usize) {
+        self.finish_gesture();
+        if step > self.past.len() + self.future.len() {
+            return;
+        }
+        while self.past.len() != step {
+            self.undo(self.past.len() < step);
+        }
+    }
     pub fn begin(&mut self) {
+        self.begin_named("Edit design");
+    }
+    pub fn begin_named(&mut self, name: &'static str) {
         if !self.edited {
-            self.past.push_back(self.g.clone());
+            self.past.push_back((self.g.clone(), name));
             let bytes =
                 |g: &Graph| g.nodes.len() * size_of::<Node>() + g.edges.len() * size_of::<Edge>();
-            let mut used: usize = self.past.iter().map(bytes).sum();
+            let mut used: usize = self.past.iter().map(|(g, _)| bytes(g)).sum();
             while self.past.len() > 1 && (self.past.len() > 100 || used > 64 * 1024 * 1024) {
-                used -= bytes(&self.past.pop_front().unwrap());
+                used -= bytes(&self.past.pop_front().unwrap().0);
             }
             self.future.clear();
             self.edited = true;
         }
     }
     pub fn finish_gesture(&mut self) {
-        if self.edited && self.past.back() == Some(&self.g) {
+        if self.edited && self.past.back().is_some_and(|(g, _)| g == &self.g) {
             self.past.pop_back();
         }
         self.edited = false;
@@ -146,12 +185,12 @@ impl Editor {
         } else {
             self.past.pop_back()
         };
-        if let Some(mut g) = state {
+        if let Some((mut g, name)) = state {
             std::mem::swap(&mut self.g, &mut g);
             if redo {
-                self.past.push_back(g)
+                self.past.push_back((g, name))
             } else {
-                self.future.push(g)
+                self.future.push((g, name))
             }
             self.deselect();
             self.changed();
@@ -170,7 +209,54 @@ impl Editor {
             p
         }
     }
+    pub fn mirror_target(&self, node: Option<usize>, p: Point) -> Point {
+        if let Some(i) = node {
+            self.g.nodes[i].p
+        } else if self.view.grid.snap {
+            self.snap(p)
+        } else {
+            self.mirror.snap(p, self.zoom)
+        }
+    }
+    pub fn mirror_plan(&self, node: Option<usize>, p: Point) -> crate::mirror::Plan {
+        let target = self.mirror_target(node, p);
+        self.mirror.plan(
+            self.anchor.map(|i| self.g.nodes[i].p),
+            target,
+            self.new_kind,
+        )
+    }
+    fn draw_mirror(&mut self, node: Option<usize>, p: Point) -> Res<()> {
+        if self.mirror.picking {
+            self.mirror.center = node.map_or_else(|| self.snap(p), |i| self.g.nodes[i].p);
+            self.mirror.picking = false;
+            self.deselect();
+            return Ok(());
+        }
+        let plan = self.mirror_plan(node, p);
+        if self
+            .anchor
+            .is_some_and(|i| (self.g.nodes[i].p - plan.points[0]).length() < 0.001)
+        {
+            self.deselect();
+            return Ok(());
+        }
+        let mut next = self.g.clone();
+        let index = plan.insert(&mut next)?;
+        if next != self.g {
+            self.begin_named("Mirror drawing");
+            self.g = next;
+            self.changed();
+        }
+        self.deselect();
+        self.anchor = Some(index);
+        self.selected.insert(index);
+        Ok(())
+    }
     pub fn draw(&mut self, node: Option<usize>, p: Point) -> Res<()> {
+        if self.tool == Tool::Mirror {
+            return self.draw_mirror(node, p);
+        }
         let previous = self.anchor;
         let p = self.snap(p);
         let node = node.or_else(|| {
@@ -192,11 +278,11 @@ impl Editor {
         let index = if let Some(i) = node {
             i
         } else {
-            self.begin();
+            self.begin_named("Edge chain");
             self.g.push(p)
         };
         if let Some(a) = previous {
-            self.begin();
+            self.begin_named("Edge chain");
             self.g.connect(a, index, self.new_kind);
         }
         self.deselect();
@@ -207,7 +293,7 @@ impl Editor {
     }
     pub fn remove(&mut self) {
         if !self.selected.is_empty() || self.edge.is_some() {
-            self.begin();
+            self.begin_named("Erase");
             self.g.remove(&self.selected, self.edge);
             self.deselect();
             self.changed();
@@ -225,13 +311,16 @@ impl Editor {
         {
             return;
         }
-        self.begin();
+        self.begin_named("Split edge");
         let k = self.g.push(p);
         self.g.edges[i].b = k;
         self.g.edges.push(Edge { a: k, ..e });
         self.deselect();
         self.selected.insert(k);
         self.changed();
+    }
+    pub fn has_clipboard(&self) -> bool {
+        self.clipboard.is_some()
     }
     pub fn copy(&mut self) {
         if !self.selected.is_empty() {
@@ -243,7 +332,7 @@ impl Editor {
     }
     pub fn paste(&mut self) -> Res<()> {
         if let Some(g) = self.clipboard.clone() {
-            self.begin();
+            self.begin_named("Paste");
             let list = self
                 .g
                 .append(&g, Vec2::splat(self.view.grid.spacing(self.zoom)))?;
@@ -256,9 +345,10 @@ impl Editor {
         Ok(())
     }
     pub fn insert(&mut self, g: Graph, replace: bool) -> Res<()> {
-        self.begin();
+        self.begin_named("Insert pattern");
         if replace || self.g.nodes.is_empty() {
             self.g = g;
+            self.mirror.center = self.g.center();
             self.deselect();
             self.overlay = false;
             self.tool = Tool::Select;
@@ -278,12 +368,13 @@ impl Editor {
         }
         let (lo, hi) = bounds(self.selected.iter().map(|&i| self.g.nodes[i].p));
         let center = (lo + hi) * 0.5;
-        self.begin();
+        self.begin_named("Transform nodes");
         let (s, c) = angle.to_radians().sin_cos();
         for &i in &self.selected {
             let p = &mut self.g.nodes[i].p;
             let d = (*p - center) * scale;
-            *p = center + vec2(d.x * c - d.y * s, d.y * c + d.x * s) + translation;
+            *p = (center + vec2(d.x * c - d.y * s, d.y * c + d.x * s) + translation)
+                .clamp(Point::splat(-1e7), Point::splat(1e7));
         }
         self.changed();
     }

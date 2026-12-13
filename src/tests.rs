@@ -165,7 +165,7 @@ pub(crate) fn frame(
     };
     ctx.run(input, |ctx| app.frame(ctx))
 }
-fn pointer(p: Pos2, pressed: bool) -> Event {
+pub(crate) fn pointer(p: Pos2, pressed: bool) -> Event {
     Event::PointerButton {
         pos: p,
         button: PointerButton::Primary,
@@ -317,11 +317,11 @@ fn grid_toolbar_and_theme_at_minimum_window_size() {
         frame(&ctx, &mut app, vec![], size);
     }
     assert!(ctx.style().visuals.dark_mode);
-    click(&ctx, &mut app, pos2(527., 78.), size);
+    click(&ctx, &mut app, pos2(538., 78.), size);
     assert!(app.ed.view.light_canvas);
-    click(&ctx, &mut app, pos2(622., 78.), size);
+    click(&ctx, &mut app, pos2(637., 78.), size);
     assert!(!app.ed.view.grid.visible);
-    click(&ctx, &mut app, pos2(672., 78.), size);
+    click(&ctx, &mut app, pos2(683., 78.), size);
     assert!(app.ed.view.grid.snap);
     click(&ctx, &mut app, pos2(834., 162.), size);
     assert!(app.ed.view.grid.dots && app.ed.view.grid.visible);
@@ -488,4 +488,314 @@ fn grid_contrast_and_visibility_in_both_themes() {
             assert!(render(true, 55) > render(true, 15));
         }
     }
+}
+
+#[test]
+fn mirror_repeats_weld_and_undo_as_a_single_click() {
+    use crate::editor::Tool;
+    use std::collections::HashSet;
+    for count in [1, 2, 3, 4, 5, 6, 7, 12, 32, 64] {
+        let mut ed = Editor::new(Graph::default(), None);
+        ed.tool(Tool::Mirror);
+        let pivot = vec2(-35., 71.);
+        ed.mirror.center = pivot;
+        ed.mirror.count = count;
+        ed.mirror.angle = 13;
+        // Use a point halfway between the first two guides at every count.
+        let mid = Point::angled((-77.0 + 90. / f32::from(count)).to_radians()) * 128.;
+        ed.draw(None, pivot + mid).unwrap();
+        ed.finish_gesture();
+        let ring = ed.g.clone();
+        assert_eq!(ring.nodes.len(), 2 * count as usize);
+        assert_eq!(
+            ring.edges.len(),
+            if count == 1 { 1 } else { ring.nodes.len() }
+        );
+        ed.draw(None, pivot).unwrap();
+        ed.finish_gesture();
+        let full = ed.g.clone();
+        assert_eq!(full.nodes.len(), ring.nodes.len() + 1);
+        assert_eq!(full.edges.len(), ring.edges.len() + ring.nodes.len());
+        assert_eq!(
+            full.edges
+                .iter()
+                .filter(|e| e.kind == Kind::Inverted)
+                .count(),
+            count as usize
+        );
+        let mut unique = HashSet::new();
+        assert!(full
+            .edges
+            .iter()
+            .all(|e| e.a != e.b && unique.insert(e.ends())));
+        assert_eq!(full, format::parse(&format::encode(&full)).unwrap());
+        ed.undo(false);
+        assert_eq!(ed.g, ring);
+        ed.undo(true);
+        assert_eq!(ed.g, full);
+    }
+}
+
+#[test]
+fn mirror_counts_axes_rotation_and_rejected_points() {
+    use crate::editor::Tool;
+    let mut ed = Editor::new(Default::default(), None);
+    ed.tool(Tool::Mirror);
+    ed.mirror.join = false;
+    ed.draw(None, vec2(1., -100.)).unwrap();
+    assert_eq!(ed.g.nodes.len(), 4);
+    assert!(ed.g.edges.is_empty());
+    ed.draw(None, vec2(33., -130.)).unwrap();
+    assert_eq!((ed.g.nodes.len(), ed.g.edges.len()), (12, 8));
+    ed.draw(Some(0), vec2(0., -100.)).unwrap();
+    assert_eq!((ed.g.nodes.len(), ed.g.edges.len()), (12, 8));
+    ed.deselect();
+    ed.mirror.reflect = false;
+    ed.mirror.count = 5;
+    ed.mirror.join = true;
+    ed.draw(None, vec2(120., 220.)).unwrap();
+    assert_eq!((ed.g.nodes.len(), ed.g.edges.len()), (17, 13));
+    let before = ed.g.clone();
+    assert!(ed.draw(None, vec2(2e7, 0.)).is_err());
+    assert_eq!(before, ed.g);
+}
+
+#[test]
+fn fourfold_example_in_five_clicks() {
+    use crate::editor::Tool;
+    let mut ed = Editor::new(Graph::default(), None);
+    ed.tool(Tool::Mirror);
+    ed.view.grid.snap = true;
+    for (x, y) in [(0., -4.), (2., -4.), (2., -2.), (0., -2.), (0., -4.)] {
+        let p = vec2(x, y) * 32.;
+        ed.draw(ed.node_at(p), p).unwrap();
+        ed.finish_gesture();
+    }
+    let sample = format::parse(include_str!("../examples/fourfold.knot")).unwrap();
+    assert_eq!(ed.g.nodes, sample.nodes);
+    assert_eq!(ed.g.edges, sample.edges);
+    assert_eq!(ed.g.nodes.len(), 20);
+    assert_eq!(ed.g.edges.len(), 32);
+}
+
+#[test]
+fn simulated_mirror_controls_and_pivot() {
+    use crate::editor::Tool;
+    let ctx = egui::Context::default();
+    inspector::setup(&ctx);
+    let mut app = App::new(None);
+    app.ed.load(Default::default(), None);
+    let size = vec2(890., 560.);
+    frame(&ctx, &mut app, vec![], size);
+    frame(
+        &ctx,
+        &mut app,
+        vec![key(Key::M, true), key(Key::M, false)],
+        size,
+    );
+    frame(&ctx, &mut app, vec![], size);
+    assert_eq!(app.ed.tool, Tool::Mirror);
+    click(&ctx, &mut app, pos2(305., 126.), size);
+    assert_eq!(app.ed.mirror.count, 5);
+    click(&ctx, &mut app, pos2(730., 126.), size);
+    assert!(app.ed.mirror.picking);
+    click(&ctx, &mut app, pos2(230., 350.), size);
+    assert!(!app.ed.mirror.picking && app.ed.g.nodes.is_empty());
+    assert!(!app.ed.dirty);
+    click(&ctx, &mut app, pos2(230., 245.), size);
+    assert_eq!((app.ed.g.nodes.len(), app.ed.g.edges.len()), (5, 5));
+    click(&ctx, &mut app, pos2(270., 237.), size);
+    assert_eq!((app.ed.g.nodes.len(), app.ed.g.edges.len()), (15, 15));
+    click(&ctx, &mut app, pos2(110., 126.), size);
+    assert!(!app.ed.mirror.reflect && app.ed.anchor.is_none());
+    click(&ctx, &mut app, pos2(420., 250.), size);
+    assert_eq!(app.ed.g.nodes.len(), 20);
+}
+
+#[test]
+fn every_mirror_guide_welds_shared_endpoints() {
+    use crate::mirror::Mirror;
+    let center = vec2(12., 53.);
+    let mut m = Mirror::new(center);
+    for count in 1..=Mirror::MAX {
+        m.count = count;
+        m.angle = 27;
+        let axis = m.guides().nth(1).unwrap();
+        let p = m.snap(center + axis * 320. + axis.rot90() * 0.1, 1.);
+        let plan = m.plan(Some(center), p, Kind::Wall);
+        assert_eq!(plan.points.len(), count as usize + 1, "{count} mirrors");
+        assert_eq!(plan.edges.len(), count as usize);
+        assert!(plan.edges.iter().all(|e| e.kind == Kind::Wall));
+    }
+}
+
+#[test]
+fn traced_svg_and_eps_have_only_vector_outlines() {
+    let dir = std::env::temp_dir().join(format!("knotter-rs-vectors-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut g = format::parse(include_str!("../examples/fourfold.knot")).unwrap();
+    g.style.colors[0][3] = 128;
+    g.style.borders = vec![(2., BLACK), (4., GOLD)];
+    let opt = render::Output {
+        outlined: true,
+        graph: true,
+        white: true,
+        ..Default::default()
+    };
+    let svg = dir.join("outline.SVG");
+    let eps = dir.join("outline.EPS");
+    for &join in Join::ALL {
+        g.style.join = join;
+        let w = Weave::build(&g);
+        let expected = w.paths.len() * 3 + g.nodes.len() + 2;
+        render::export(&svg, &g, opt).unwrap();
+        let text = std::fs::read_to_string(&svg).unwrap();
+        let doc = roxmltree::Document::parse(&text).unwrap();
+        assert!(!text.contains("stroke") && !text.contains("<image"));
+        assert!(text.contains(r#"fill-opacity="0.50196""#));
+        let paths = doc
+            .descendants()
+            .filter(|n| n.has_tag_name("path"))
+            .collect::<Vec<_>>();
+        assert_eq!(paths.len(), expected);
+        for path in paths {
+            let d = path.attribute("d").unwrap();
+            assert!(d.ends_with("Z ") && d.matches('M').count() == d.matches('Z').count());
+            assert!(path.attribute("fill").is_some());
+        }
+        render::export(&eps, &g, opt).unwrap();
+        let text = std::fs::read_to_string(&eps).unwrap();
+        let (x, y) = render::dimensions(&w, &g, render::Output { scale: 1., ..opt });
+        assert!(text.starts_with("%!PS-Adobe-3.0 EPSF-3.0"));
+        assert!(text.contains(&format!("%%BoundingBox: 0 0 {x} {y}\n")));
+        assert!(text.ends_with("%%EOF\n"));
+        assert_eq!(text.matches("\nfill\n").count(), expected);
+        assert!(text.contains("curveto") && !text.contains("image"));
+        assert!(!text.contains("NaN") && !text.contains("inf"));
+    }
+    render::export(&svg, &g, Default::default()).unwrap();
+    assert!(std::fs::read_to_string(&svg)
+        .unwrap()
+        .contains("stroke-width"));
+    std::fs::remove_file(svg).unwrap();
+    std::fs::remove_file(eps).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn node_menu_links_and_history() {
+    let mut ed = Editor::new(Graph::lattice(3, 2, 64.), None);
+    let initial = ed.g.clone();
+    ed.selected.extend([0, 1, 2]);
+    ed.link_selected(true).unwrap();
+    ed.finish_gesture();
+    assert_eq!(ed.g.edges.len(), 8);
+    ed.link_selected(false).unwrap();
+    ed.finish_gesture();
+    assert_eq!(ed.g.edges.len(), 5);
+    ed.merge_selected().unwrap();
+    ed.finish_gesture();
+    assert_eq!(ed.g.nodes.len(), 4);
+    assert_eq!(ed.g.nodes[0].p, vec2(64., 0.));
+    assert_eq!(ed.g.edges.len(), 5);
+    ed.select_connected();
+    assert_eq!(ed.selected.len(), 4);
+    assert_eq!(
+        ed.history_entries(),
+        (3, vec!["Connect nodes", "Disconnect nodes", "Merge nodes"])
+    );
+    ed.go_to(0);
+    assert_eq!(ed.g, initial);
+    ed.go_to(2);
+    assert_eq!(ed.g.edges.len(), 5);
+    ed.toggle_link(0, 1).unwrap();
+    ed.finish_gesture();
+    assert_eq!(ed.g.edges.len(), 6);
+    assert!(!ed.history().1);
+    ed.toggle_link(1, 0).unwrap();
+    ed.finish_gesture();
+    assert_eq!(ed.g.edges.len(), 5);
+}
+
+#[test]
+fn bundled_tools_build_connected_graphs() {
+    use crate::actions::{Effect::*, Options};
+    let mut ed = Editor::new(Graph::lattice(2, 2, 96.), None);
+    let original = ed.g.clone();
+    ed.select_all();
+    ed.effect(Frame, &Options::new(Frame, 32.)).unwrap();
+    assert_eq!((ed.g.nodes.len(), ed.g.edges.len()), (12, 20));
+    ed.undo(false);
+    assert_eq!(ed.g, original);
+    for follow_loop in [false, true] {
+        let mut opt = Options::new(Fill, 32.);
+        opt.follow_loop = follow_loop;
+        opt.replace = true;
+        ed.select_all();
+        ed.effect(Fill, &opt).unwrap();
+        assert_eq!((ed.g.nodes.len(), ed.g.edges.len()), (16, 24));
+        ed.undo(false);
+    }
+    ed.select_all();
+    let mut m = Options::new(Mirror, 32.);
+    m.y = true;
+    ed.effect(Mirror, &m).unwrap();
+    assert_eq!((ed.g.nodes.len(), ed.g.edges.len()), (9, 12));
+    ed.undo(false);
+    ed.select_all();
+    ed.effect(Random, &Options::new(Random, 12.)).unwrap();
+    for (a, b) in ed.g.nodes.iter().zip(original.nodes.iter()) {
+        assert!((a.p - b.p).length() <= 6.001);
+    }
+    ed.undo(false);
+    let i = ed.g.push(vec2(0.03, -0.05));
+    ed.g.connect(i, 1, Kind::Regular);
+    ed.effect(Duplicates, &Options::new(Duplicates, 10.))
+        .unwrap();
+    assert_eq!(ed.g, original);
+}
+#[test]
+fn script_batch_commits_once_and_errors_are_atomic() {
+    let mut ed = Editor::new(Graph::default(), None);
+    let s = "node 0 0\nnode 64 0\nnode 64 64\nall\nconnect\nscale 50";
+    crate::actions::script(&mut ed, s).unwrap();
+    ed.finish_gesture();
+    assert_eq!(ed.g.edges.len(), 3);
+    let g = ed.g.clone();
+    assert!(crate::actions::script(&mut ed, "disconnect\nedge 1 100").is_err());
+    assert_eq!(ed.g, g);
+    assert_eq!(ed.history_entries().0, 1);
+    ed.undo(false);
+    assert!(ed.g.nodes.is_empty());
+}
+#[test]
+fn toggle_edges_by_drag_and_click() {
+    let ctx = egui::Context::default();
+    inspector::setup(&ctx);
+    let mut app = App::new(None);
+    app.ed.load(Default::default(), None);
+    let size = vec2(1024., 670.);
+    frame(&ctx, &mut app, vec![], size);
+    frame(&ctx, &mut app, vec![], size);
+    let (a, b) = (pos2(205., 240.), pos2(315., 240.));
+    click(&ctx, &mut app, a, size);
+    click(&ctx, &mut app, b, size);
+    assert_eq!(app.ed.g.edges.len(), 1);
+    frame(
+        &ctx,
+        &mut app,
+        vec![key(Key::T, true), key(Key::T, false)],
+        size,
+    );
+    click(&ctx, &mut app, a.lerp(b, 0.5), size);
+    assert!(app.ed.g.edges.is_empty());
+    frame(
+        &ctx,
+        &mut app,
+        vec![Event::PointerMoved(a), pointer(a, true)],
+        size,
+    );
+    frame(&ctx, &mut app, vec![Event::PointerMoved(b)], size);
+    frame(&ctx, &mut app, vec![pointer(b, false)], size);
+    assert_eq!(app.ed.g.edges.len(), 1);
 }
