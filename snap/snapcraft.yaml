@@ -1,0 +1,66 @@
+name: knotter-rs
+title: Knotter RS
+version: '0.3.0'
+base: core22
+grade: stable
+confinement: strict
+architectures:
+  - build-on: amd64
+license: GPL-3.0-or-later
+summary: Draw Celtic knots with mirror tools and export SVG, EPS or PNG
+description: |
+  Design interlaced borders, rings, stars and lettering. Move a node to
+  reshape nearby strands, flip a crossing or draw on several mirror axes
+  at once. Try File → Fourfold example to explore the tools.
+
+  Save editable .knot projects. Export PNG images, SVG with editable
+  strokes or filled outlines, and EPS for print.
+
+  This preview works offline. The confined Snap cannot run separately
+  installed graphics editors. Export a file first, then open it in the
+  editor of your choice.
+
+  Created by Paul Loboda, based on Knotter by Mattia Basaglia.
+icon: assets/knotter-256.png
+website: https://github.com/lobodapaul/knotter-rs
+source-code: https://github.com/lobodapaul/knotter-rs/tree/v0.3.0
+issues: https://github.com/lobodapaul/knotter-rs/issues
+
+plugs:
+  gnome-42-2204:
+    interface: content
+    target: $SNAP/gnome-platform
+    default-provider: gnome-42-2204
+apps:
+  knotter-rs:
+    command: bin/start
+    plugs: [home, desktop, wayland, x11, opengl, gnome-42-2204]
+
+parts:
+  editor:
+    plugin: dump
+    # Use the verified x64 executable from the v0.3.0 release.
+    source: https://github.com/lobodapaul/knotter-rs/releases/download/v0.3.0/knotter-rs_0.3.0-1_amd64.deb
+    source-checksum: sha256/461403e898b879fc07de57dd926d0e9b266c31ca4fa16db03ea7baded2def58f
+    stage-packages:
+      - libxkbcommon-x11-0
+      - libxcb-xkb1
+    override-build: |
+      craftctl default
+      install -Dm755 "$CRAFT_PROJECT_DIR/snap/local/start" "$CRAFT_PART_INSTALL/bin/start"
+      mkdir -p "$CRAFT_PART_INSTALL/gnome-platform"
+      rm -f "$CRAFT_PART_INSTALL/usr/share/applications/knotter-rs.desktop"
+      printf '%s\n' 'Knotter RS 0.3.0 source including build scripts' \
+        'https://github.com/lobodapaul/knotter-rs/releases/download/v0.3.0/Knotter-RS-0.3.0-Source.zip' \
+        > "$CRAFT_PART_INSTALL/usr/share/doc/knotter-rs/SOURCE.txt"
+    prime:
+      - bin/start
+      - gnome-platform
+      - usr/bin/knotter-rs
+      - usr/lib/x86_64-linux-gnu/libxcb-xkb.so.*
+      - usr/lib/x86_64-linux-gnu/libxkbcommon-x11.so.*
+      - usr/share/doc/libxcb-xkb1/copyright
+      - usr/share/doc/libxkbcommon-x11-0/copyright
+      - usr/share/doc/knotter-rs
+      - usr/share/icons/hicolor
+      - usr/share/mime/packages/knotter-rs.xml

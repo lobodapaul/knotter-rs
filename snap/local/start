@@ -1,0 +1,32 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -eu
+platform="$SNAP/gnome-platform/usr"
+lib="$platform/lib/x86_64-linux-gnu"
+if [ ! -d "$lib" ]; then
+  echo 'Knotter RS needs its GNOME 42 desktop runtime. Check snap connections knotter-rs.' >&2
+  exit 1
+fi
+export LD_LIBRARY_PATH="${SNAP_LIBRARY_PATH:+$SNAP_LIBRARY_PATH:}$SNAP/usr/lib/x86_64-linux-gnu:$lib:$platform/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export XDG_CONFIG_HOME="$SNAP_USER_DATA/.config" XDG_CACHE_HOME="$SNAP_USER_COMMON/.cache"
+export XDG_DATA_DIRS="$SNAP/usr/share:$platform/share:/usr/share"
+export XKB_CONFIG_ROOT="$platform/share/X11/xkb" XLOCALEDIR="$platform/share/X11/locale"
+export XCURSOR_PATH="$platform/share/icons:/usr/share/icons"
+export LIBGL_DRIVERS_PATH="$lib/dri" LIBGL_DRIVERS_DIR="$lib/dri"
+export __EGL_VENDOR_LIBRARY_DIRS="/var/lib/snapd/lib/glvnd/egl_vendor.d:$platform/share/glvnd/egl_vendor.d"
+# Keep configuration in the snap, but let the file picker start at Documents.
+if [ -n "${SNAP_REAL_HOME:-}" ] && [ -d "$SNAP_REAL_HOME/Documents" ] &&
+    [ ! -e "$HOME/Documents" ] && [ ! -L "$HOME/Documents" ]; then
+    ln -s "$SNAP_REAL_HOME/Documents" "$HOME/Documents" || :
+fi
+# snapd uses a per-snap runtime directory. The host compositor lives one level up.
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    case "$WAYLAND_DISPLAY" in
+        */*) ;;
+        *) if [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ] &&
+              [ -S "$XDG_RUNTIME_DIR/../$WAYLAND_DISPLAY" ]; then
+              export WAYLAND_DISPLAY="$XDG_RUNTIME_DIR/../$WAYLAND_DISPLAY"
+           fi ;;
+    esac
+fi
+exec "$SNAP/usr/bin/knotter-rs" "$@"

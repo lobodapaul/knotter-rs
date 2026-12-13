@@ -159,6 +159,14 @@ rustup target add x86_64-pc-windows-gnu
 
 Packages are written to `dist/`. For compatibility with Debian 12, build on Debian 12 or link against its libc and libm. The Debian script reads the required glibc version from the resulting binary. Both installer builds include the guide and license notices.
 
+## Ubuntu Snap packaging
+
+Run `snapcraft` at the repository root on an amd64 build host. The [Snapcraft recipe](snap/snapcraft.yaml) verifies the SHA-256 checksum of the published Debian package before extracting the editor. For each release, update the version, release URLs and checksum together. The Snap uses strict confinement and the GNOME 42 runtime. To use another graphics editor, export your artwork and open the file in that application.
+
+## Privacy
+
+The editor works offline and saves files on your device. The [privacy policy](PRIVACY.md) explains how it handles projects, settings, temporary exports and links to GitHub.
+
 ## License and credits
 
 Knotter RS 0.3.0, modified December 12, 2026. Distributed under the GNU General Public License, version 3 or any later version, without warranty. See [COPYING](COPYING).
